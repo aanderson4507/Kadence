@@ -5,6 +5,7 @@ import {
   daysUntil,
   describeUrgency,
   priorityScore,
+  showPriorities,
   sortTasksByPriority,
   urgencyPoints,
   type RankableTask,
@@ -143,5 +144,27 @@ describe("describeUrgency", () => {
     assert.equal(describeUrgency(task("x", { dueDate: inDays(-1) }), TODAY), "overdue by 1 day");
     assert.equal(describeUrgency(task("x", { dueDate: TODAY }), TODAY), "due today");
     assert.equal(describeUrgency(task("x"), TODAY), "");
+  });
+});
+
+describe("showPriorities", () => {
+  it("turns hidden priorities back on so just-saved Quick Setup tasks are visible", () => {
+    // The student once unchecked "None" and "Low"; Quick Setup tasks default to "None".
+    assert.deepEqual(showPriorities(["Very High", "High", "Medium"], ["None", "None", "High"]), [
+      "Very High",
+      "High",
+      "Medium",
+      "None",
+    ]);
+  });
+
+  it("adds each missing priority once, in priority order", () => {
+    assert.deepEqual(showPriorities([], ["None", "Low", "Very High", "Low"]), ["Very High", "Low", "None"]);
+  });
+
+  it("returns the same filter when every priority is already shown", () => {
+    const visible: ("High" | "None")[] = ["High", "None"];
+    assert.equal(showPriorities(visible, ["None", "High"]), visible);
+    assert.equal(showPriorities(visible, []), visible);
   });
 });

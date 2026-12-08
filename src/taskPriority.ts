@@ -111,3 +111,13 @@ export function describeUrgency(task: RankableTask, today: string): string {
   }
   return parts.join(" · ");
 }
+
+/**
+ * The planner's priority filter with `priorities` turned back on, so tasks just saved with those
+ * priorities are visible. Returns `visible` itself when nothing changes. New entries are added
+ * in PRIORITY_LEVELS order.
+ */
+export function showPriorities(visible: Priority[], priorities: Priority[]): Priority[] {
+  const missing = PRIORITY_LEVELS.filter((level) => priorities.includes(level) && !visible.includes(level));
+  return missing.length === 0 ? visible : [...visible, ...missing];
+}

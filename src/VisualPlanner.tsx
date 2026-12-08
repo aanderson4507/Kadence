@@ -12,7 +12,7 @@ import type {
 } from "./api";
 import { errorMessage } from "./http";
 import QuickSetup, { type QuickTask } from "./QuickSetup";
-import { PRIORITY_LEVELS, type Priority } from "./taskPriority";
+import { PRIORITY_LEVELS, showPriorities, type Priority } from "./taskPriority";
 
 export type { PlannerEvent };
 type PlannerView = "Week" | "Day";
@@ -259,6 +259,8 @@ function VisualPlanner({
       setFocusedDate(first.date);
       setSelectedEventId(first.id);
     }
+    // Turn the new tasks' priorities back on in the filter, or they'd be saved but hidden.
+    setVisiblePriorities((current) => showPriorities(current, created.map((event) => event.priority)));
     setView("Week");
     setScreen("planner");
     setSaveMessage(`${created.length} ${created.length === 1 ? "task added" : "tasks added"} to your week.`);
@@ -385,7 +387,7 @@ function VisualPlanner({
             ? `${title} added ${count} times in your planner and calendar.`
             : `${title} added in your planner and calendar.`,
       );
-      if (!visiblePriorities.includes(saved.priority)) setVisiblePriorities((current) => [...current, saved.priority]);
+      setVisiblePriorities((current) => showPriorities(current, [saved.priority]));
       setScreen("planner");
       setEditingEventId(null);
       setDeleteConfirmationOpen(false);
