@@ -12,6 +12,7 @@ import type {
   Task,
 } from "./api";
 import { errorMessage } from "./http";
+import { applyPriorityFilter, filterLabel, parseSavedFilter, togglePriority as toggleLevel } from "./priorityFilter";
 import QuickSetup, { type QuickTask } from "./QuickSetup";
 import { PRIORITY_LEVELS, showPriorities, type Priority } from "./taskPriority";
 
@@ -131,12 +132,10 @@ function createEmptyDraft(date: string): PlannerDraft {
 
 function loadPriorityFilter(): Priority[] {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(PRIORITY_FILTER_KEY) ?? "null");
-    if (Array.isArray(saved) && saved.every((item) => PRIORITY_LEVELS.includes(item))) return saved;
+    return parseSavedFilter(window.localStorage.getItem(PRIORITY_FILTER_KEY));
   } catch {
-    // Storage unavailable or corrupt: show everything.
+    return parseSavedFilter(null); // storage unavailable: show everything
   }
-  return [...PRIORITY_LEVELS];
 }
 
 type VisualPlannerProps = {
@@ -197,9 +196,7 @@ function VisualPlanner({
     const event = events.find((item) => item.id === focusEventId.id);
     if (!event) return;
     setScreen("planner");
-    setWeekStart(getMonday(dateFromKey(event.date)));
-    setFocusedDate(event.date);
-    setSelectedEventId(event.id);
+    revealEvent(event);
     // Only when a new focus request arrives, not on every planner change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusEventId]);
@@ -217,8 +214,15 @@ function VisualPlanner({
     function closeOnOutsideClick(event: PointerEvent) {
       if (!priorityMenuRef.current?.contains(event.target as Node)) setPriorityMenuOpen(false);
     }
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") setPriorityMenuOpen(false);
+    }
     document.addEventListener("pointerdown", closeOnOutsideClick);
-    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
   }, [priorityMenuOpen]);
 
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? null;
@@ -227,12 +231,11 @@ function VisualPlanner({
   const visibleDays = view === "Day" ? [dateFromKey(focusedDate)] : weekDays;
   const visibleDateKeys = new Set(visibleDays.map(toDateKey));
   const allPrioritiesShown = visiblePriorities.length === PRIORITY_LEVELS.length;
-  const visibleEvents = events.filter(
-    (event) => visibleDateKeys.has(event.date) && visiblePriorities.includes(event.priority),
+  const { shown: visibleEvents, hiddenCount: hiddenByFilter } = applyPriorityFilter(
+    events,
+    visiblePriorities,
+    visibleDateKeys,
   );
-  const hiddenByFilter = events.filter(
-    (event) => visibleDateKeys.has(event.date) && !visiblePriorities.includes(event.priority),
-  ).length;
   const today = toDateKey(new Date());
   const nextStudyEvent =
     events.filter((event) => event.sourceTaskId && event.date >= today).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.startHour - b.startHour))[0] ?? null;
@@ -240,9 +243,7 @@ function VisualPlanner({
   const dayViewDate = view === "Day" ? dateFromKey(focusedDate) : null;
 
   function togglePriority(priority: Priority) {
-    setVisiblePriorities((current) =>
-      current.includes(priority) ? current.filter((item) => item !== priority) : [...current, priority],
-    );
+    setVisiblePriorities((current) => toggleLevel(current, priority));
   }
 
   async function saveQuickTasks(quickTasks: QuickTask[]) {
@@ -279,11 +280,16 @@ function VisualPlanner({
     setScreen("add");
   }
 
+  /** Goes to an event and selects it, turning its priority back on if the filter hid it. */
+  function revealEvent(event: PlannerEvent) {
+    setWeekStart(getMonday(dateFromKey(event.date)));
+    setFocusedDate(event.date);
+    setSelectedEventId(event.id);
+    setVisiblePriorities((current) => showPriorities(current, [event.priority]));
+  }
+
   function showNextStudySession() {
-    if (!nextStudyEvent) return;
-    setWeekStart(getMonday(dateFromKey(nextStudyEvent.date)));
-    setFocusedDate(nextStudyEvent.date);
-    setSelectedEventId(nextStudyEvent.id);
+    if (nextStudyEvent) revealEvent(nextStudyEvent);
   }
 
   function openEditEventPage() {
@@ -583,13 +589,7 @@ function VisualPlanner({
                     type="button"
                   >
                     <img alt="" src="/assets/priority-dropdown-flag.svg" />
-                    <span>
-                      {allPrioritiesShown
-                        ? "All priorities"
-                        : visiblePriorities.length === 0
-                          ? "No priorities"
-                          : `${visiblePriorities.length} priorities`}
-                    </span>
+                    <span>{filterLabel(visiblePriorities)}</span>
                     <img alt="" className="planner-view-picker__chevron" src="/assets/planner-chevron-down.svg" />
                   </button>
                   {priorityMenuOpen && (
