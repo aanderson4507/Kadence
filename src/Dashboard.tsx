@@ -27,6 +27,13 @@ import Breakdown from "./Breakdown";
 import Goals from "./Goals";
 import { errorMessage } from "./http";
 import { shouldDismissMenu } from "./menuDismiss";
+import {
+  findMissedTasks,
+  missedPromptAllowed,
+  planMissedTasks,
+  tasksToOffer,
+  type MissedPlan,
+} from "./missedTasks";
 import PrioritySetter from "./PrioritySetter";
 import { currentUser, initials, signOut, type SessionUser } from "./session";
 import Settings from "./Settings";
@@ -205,7 +212,8 @@ function Dashboard({
   const [quickSetupRequest, setQuickSetupRequest] = useState(0);
   const [focus, setFocus] = useState<Focus>(null);
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
-  const [missedDismissed, setMissedDismissed] = useState(false);
+  /** Missed tasks the student said "Not now" to, or that were already handled once. */
+  const [dismissedMissed, setDismissedMissed] = useState<ReadonlySet<string>>(() => new Set());
   const [handlingMissed, setHandlingMissed] = useState(false);
   const autoHandled = useRef(new Set<string>());
   const [now, setNow] = useState(() => new Date());
@@ -418,61 +426,61 @@ function Dashboard({
 
   // --- Missed tasks (issue #3) ----------------------------------------------------------------
 
-  const missedTasks = useMemo(
-    () => tasks.filter((task) => !task.completed && !task.inBacklog && task.dueDate !== undefined && task.dueDate < today),
-    [tasks, today],
+  const missedTasks = useMemo(() => findMissedTasks(tasks, today), [tasks, today]);
+  const missedPlan = useMemo(
+    () => (preferences ? planMissedTasks(missedTasks, preferences) : { automatic: [], prompt: [] }),
+    [missedTasks, preferences],
   );
 
+  /** Runs each step in order and reports them together in one banner. */
   const handleMissed = useCallback(
-    async (action: api.MissedAction, automatic = false) => {
-      if (!userId || missedTasks.length === 0) return;
+    async (steps: MissedPlan["automatic"], automatic: boolean) => {
+      if (!userId || steps.length === 0) return;
       setHandlingMissed(true);
       try {
-        const result = await api.handleMissedTasks(userId, action, missedTasks.map((task) => task.id));
+        const messages: string[] = [];
+        let unplacedCount = 0;
+        for (const { action, taskIds } of steps) {
+          const result = await api.handleMissedTasks(userId, action, taskIds, automatic);
+          const verb =
+            action === "RESCHEDULE" ? "rescheduled into open time slots" : action === "BACKLOG" ? "moved to your backlog" : "moved to today";
+          messages.push(`${automatic ? "Automatically " : ""}${result.moved} missed ${result.moved === 1 ? "task" : "tasks"} ${verb}.`);
+          unplacedCount += result.unplaced.length;
+        }
         setTasks(await api.fetchTasks(userId));
         await refreshDerived(userId);
-        const verb =
-          action === "RESCHEDULE" ? "rescheduled into open time slots" : action === "BACKLOG" ? "moved to your backlog" : "moved to today";
-        const unplaced = result.unplaced.length > 0 ? ` ${result.unplaced.length} didn't fit: widen your open time slots in Settings.` : "";
-        setBanner({
-          kind: result.unplaced.length > 0 ? "info" : "success",
-          text: `${automatic ? "Automatically " : ""}${result.moved} missed ${result.moved === 1 ? "task" : "tasks"} ${verb}.${unplaced}`,
-        });
-        setMissedDismissed(true);
+        const unplaced = unplacedCount > 0 ? ` ${unplacedCount} didn't fit: widen your open time slots in Settings.` : "";
+        setBanner({ kind: unplacedCount > 0 ? "info" : "success", text: `${messages.join(" ")}${unplaced}` });
+        // Tasks that didn't fit stay missed; don't offer them again until something changes.
+        setDismissedMissed((current) => new Set([...current, ...steps.flatMap((step) => step.taskIds)]));
       } catch (error) {
         setBanner({ kind: "error", text: errorMessage(error) });
       } finally {
         setHandlingMissed(false);
       }
     },
-    [userId, missedTasks, refreshDerived],
+    [userId, refreshDerived],
   );
 
-  // Follow the saved "unfinished task" preferences: automatic handling, or ask (the banner).
+  // Follow the saved "unfinished task" preferences for newly missed tasks: handle what Kadence
+  // should handle on its own; the rest is offered in the banner.
   useEffect(() => {
-    if (loadState.kind !== "ready" || !preferences || missedTasks.length === 0) return;
-    const fresh = missedTasks.filter((task) => !autoHandled.current.has(task.id));
-    if (fresh.length === 0) return;
-    const automatic: api.MissedAction | null = preferences.autoReschedule
-      ? "RESCHEDULE"
-      : preferences.unfinishedBehavior === "MOVE_TO_NEXT_DAY"
-        ? "MOVE_TO_TODAY"
-        : preferences.unfinishedBehavior === "MOVE_TO_BACKLOG"
-          ? "BACKLOG"
-          : null;
-    if (!automatic) return;
-    fresh.forEach((task) => autoHandled.current.add(task.id));
-    void handleMissed(automatic, true);
-  }, [loadState.kind, preferences, missedTasks, handleMissed]);
+    if (loadState.kind !== "ready" || !preferences) return;
+    const steps = missedPlan.automatic
+      .map((step) => ({ ...step, taskIds: step.taskIds.filter((id) => !autoHandled.current.has(id)) }))
+      .filter((step) => step.taskIds.length > 0);
+    if (steps.length === 0) return;
+    steps.forEach((step) => step.taskIds.forEach((id) => autoHandled.current.add(id)));
+    void handleMissed(steps, true);
+  }, [loadState.kind, preferences, missedPlan, handleMissed]);
 
-  const showMissedPrompt =
-    !missedDismissed &&
-    missedTasks.length > 0 &&
-    preferences !== null &&
-    preferences.unfinishedBehavior === "ASK" &&
-    !preferences.autoReschedule &&
-    preferences.unfinishedReviewTime !== "NEVER" &&
-    (preferences.unfinishedReviewTime !== "END_OF_DAY" || now.getHours() >= 17);
+  const offeredMissed =
+    preferences && missedPromptAllowed(preferences, now.getHours())
+      ? tasksToOffer(missedTasks, missedPlan, dismissedMissed)
+      : [];
+  const showMissedPrompt = offeredMissed.length > 0;
+  const offerMissed = (action: api.MissedAction) =>
+    void handleMissed([{ action, taskIds: offeredMissed.map((task) => task.id) }], false);
 
   // --- Navigation -----------------------------------------------------------------------------
 
@@ -975,20 +983,24 @@ function Dashboard({
       {showMissedPrompt && (
         <section aria-label="Missed tasks" className="workspace-banner workspace-banner--missed">
           <span>
-            You have {missedTasks.length} missed {missedTasks.length === 1 ? "task" : "tasks"}
-            {missedTasks.length <= 3 && `: ${missedTasks.map((task) => task.title).join(", ")}`}. What should Kadence do?
+            You have {offeredMissed.length} missed {offeredMissed.length === 1 ? "task" : "tasks"}
+            {offeredMissed.length <= 3 && `: ${offeredMissed.map((task) => task.title).join(", ")}`}. What should Kadence do?
           </span>
           <div>
-            <button disabled={handlingMissed} onClick={() => void handleMissed("RESCHEDULE")} type="button">
+            <button disabled={handlingMissed} onClick={() => offerMissed("RESCHEDULE")} type="button">
               Find open time slots
             </button>
-            <button disabled={handlingMissed} onClick={() => void handleMissed("MOVE_TO_TODAY")} type="button">
+            <button disabled={handlingMissed} onClick={() => offerMissed("MOVE_TO_TODAY")} type="button">
               Move to today
             </button>
-            <button disabled={handlingMissed} onClick={() => void handleMissed("BACKLOG")} type="button">
+            <button disabled={handlingMissed} onClick={() => offerMissed("BACKLOG")} type="button">
               Move to backlog
             </button>
-            <button disabled={handlingMissed} onClick={() => setMissedDismissed(true)} type="button">
+            <button
+              disabled={handlingMissed}
+              onClick={() => setDismissedMissed((current) => new Set([...current, ...offeredMissed.map((task) => task.id)]))}
+              type="button"
+            >
               Not now
             </button>
           </div>
@@ -1128,7 +1140,7 @@ function Dashboard({
                 try {
                   setPreferences(await api.fetchWorkspacePreferences(userId));
                   setReminderRules(await api.fetchReminderRules(userId));
-                  setMissedDismissed(false);
+                  setDismissedMissed(new Set());
                   await refreshDerived(userId);
                 } catch (error) {
                   setBanner({ kind: "error", text: errorMessage(error) });

@@ -4,6 +4,7 @@
 
 import { request } from "./http";
 import type { Priority } from "./taskPriority";
+import type { MissedAction } from "./missedTasks";
 
 export type { Priority };
 
@@ -175,13 +176,14 @@ export async function deleteTask(userId: string, taskId: string, scope: "one" | 
   });
 }
 
-export type MissedAction = "RESCHEDULE" | "MOVE_TO_TODAY" | "BACKLOG";
+export type { MissedAction } from "./missedTasks";
 
-export async function handleMissedTasks(userId: string, action: MissedAction, taskIds?: string[]) {
+/** `automatic` marks a run Kadence started on its own, so "Only reschedule high-priority tasks" applies. */
+export async function handleMissedTasks(userId: string, action: MissedAction, taskIds?: string[], automatic = false) {
   return request<{ action: MissedAction; moved: number; unplaced: string[] }>(
     `${base(userId)}/tasks/missed`,
     "Your missed tasks weren't moved.",
-    { method: "POST", json: { action, taskIds } },
+    { method: "POST", json: { action, taskIds, automatic } },
   );
 }
 
@@ -618,6 +620,7 @@ export type WorkspacePreferences = {
   unfinishedBehavior: "ASK" | "MOVE_TO_NEXT_DAY" | "KEEP_ORIGINAL_DATE" | "MOVE_TO_BACKLOG";
   unfinishedReviewTime: "END_OF_DAY" | "START_OF_NEXT_DAY" | "WEEKLY_REVIEW" | "NEVER";
   autoReschedule: boolean;
+  rescheduleHighOnly: boolean;
   weekStart: "SUNDAY" | "MONDAY" | "SATURDAY";
   landingPage: "DASHBOARD" | "PLANNER" | "GOALS";
 };

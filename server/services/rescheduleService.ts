@@ -119,7 +119,8 @@ async function findMissedTasks(db: Db, userId: string, today: Date, taskIds: str
  *   MOVE_TO_TODAY - set the due date to today ("Automatically move to the next day")
  *   BACKLOG       - move to the backlog for later scheduling
  * The first time a task moves, its old date is kept in originalDueDate unless the user chose
- * "Automatically update the deadline" in Settings. "Only reschedule high-priority tasks" is honored.
+ * "Automatically update the deadline" in Settings. "Only reschedule high-priority tasks" is honored
+ * for automatic runs (body.automatic = true).
  */
 export async function handleMissedTasks(db: Db, userId: string, body: Record<string, unknown>, now = new Date()) {
   await requireUser(db, userId);
@@ -136,7 +137,11 @@ export async function handleMissedTasks(db: Db, userId: string, body: Record<str
   const today = todayDateOnly(now);
   const settings = await db.userSettings.upsert({ where: { userId }, create: { userId }, update: {} });
   let missed = await findMissedTasks(db, userId, today, taskIds);
-  if (action === "RESCHEDULE" && settings.rescheduleHighOnly) {
+  // "Only reschedule high-priority tasks" belongs to automatic rescheduling. When the student
+  // picks "Find open time slots" in the banner themselves, every task they chose is moved.
+  const automatic = body.automatic === undefined ? false : body.automatic;
+  if (typeof automatic !== "boolean") throw new ValidationError("automatic must be true or false.");
+  if (action === "RESCHEDULE" && automatic && settings.rescheduleHighOnly) {
     missed = missed.filter((task) => HIGH_PRIORITIES.includes(task.priority));
   }
   const keepOriginal = settings.deadlineHandling !== DeadlineHandling.AUTO_UPDATE;

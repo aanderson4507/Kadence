@@ -856,7 +856,6 @@ function UnfinishedTaskSettings({
           <h3>Automatic rescheduling</h3>
           <ToggleSetting checked={value.autoReschedule} label="Enable automatic rescheduling" onChange={(next) => onChange("autoReschedule", next)} />
           <ToggleSetting checked={value.highPriorityOnly} disabled={!value.autoReschedule} label="Only reschedule high-priority tasks" onChange={(next) => onChange("highPriorityOnly", next)} />
-          <ToggleSetting checked={value.excludeOverdue} disabled={!value.autoReschedule} label="Exclude overdue tasks from automatic rescheduling" onChange={(next) => onChange("excludeOverdue", next)} />
         </div>
       </div>
       <div className="settings-daily-limit">

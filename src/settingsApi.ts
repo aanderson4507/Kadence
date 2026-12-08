@@ -65,7 +65,6 @@ export type SettingsValues = {
       | "Ask me to set a new deadline";
     autoReschedule: boolean;
     highPriorityOnly: boolean;
-    excludeOverdue: boolean;
     dailyLimit: number;
     warnOverload: boolean;
     reprioritizeWhenFull: boolean;
@@ -220,7 +219,6 @@ export const DEFAULT_SETTINGS: SettingsValues = {
     deadline: "Keep the original deadline visible",
     autoReschedule: false,
     highPriorityOnly: false,
-    excludeOverdue: false,
     dailyLimit: 3,
     warnOverload: true,
     reprioritizeWhenFull: true,
@@ -293,7 +291,6 @@ export function toSettingsPayload(values: SettingsValues) {
       deadlineHandling: toApi("deadline", unfinished.deadline),
       autoReschedule: unfinished.autoReschedule,
       rescheduleHighOnly: unfinished.highPriorityOnly,
-      rescheduleExcludeOverdue: unfinished.excludeOverdue,
       dailyLimit: unfinished.dailyLimit,
       warnOverload: unfinished.warnOverload,
       reprioritizeWhenFull: unfinished.reprioritizeWhenFull,
@@ -374,7 +371,6 @@ export function fromSettingsResponse(response: ApiSettings, avatar: string | nul
       deadline: fromApi("deadline", s.deadlineHandling, d.unfinished.deadline),
       autoReschedule: bool(s.autoReschedule, d.unfinished.autoReschedule),
       highPriorityOnly: bool(s.rescheduleHighOnly, d.unfinished.highPriorityOnly),
-      excludeOverdue: bool(s.rescheduleExcludeOverdue, d.unfinished.excludeOverdue),
       dailyLimit: typeof s.dailyLimit === "number" ? s.dailyLimit : d.unfinished.dailyLimit,
       warnOverload: bool(s.warnOverload, d.unfinished.warnOverload),
       reprioritizeWhenFull: bool(s.reprioritizeWhenFull, d.unfinished.reprioritizeWhenFull),
