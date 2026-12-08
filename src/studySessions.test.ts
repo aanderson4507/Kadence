@@ -85,6 +85,20 @@ describe("scheduleStudySessions", () => {
     assert.deepEqual(shortfalls, []);
   });
 
+  it("runs every session back to back when breaks would leave one out", () => {
+    // With breaks only 16-18 and 19-21 fit, stranding the third session; back to back all three fit.
+    const preferences = prefs({ daysBeforeExam: 1, sessionHours: 2, sessionsPerDay: 3, windowStartHour: 16, windowEndHour: 22 });
+    const { sessions, shortfalls } = plan([exam("chem", 2)], preferences);
+    assert.deepEqual(slots(sessions), [`${inDays(1)} 16-18`, `${inDays(1)} 18-20`, `${inDays(1)} 20-22`]);
+    assert.deepEqual(shortfalls, []);
+  });
+
+  it("keeps breaks between sessions when the window has room for them", () => {
+    const preferences = prefs({ daysBeforeExam: 1, sessionHours: 2, sessionsPerDay: 3, windowStartHour: 14, windowEndHour: 22 });
+    const { sessions } = plan([exam("chem", 2)], preferences);
+    assert.deepEqual(slots(sessions), [`${inDays(1)} 14-16`, `${inDays(1)} 17-19`, `${inDays(1)} 20-22`]);
+  });
+
   it("works around events already on the calendar", () => {
     const busy: BusyBlock[] = [
       { date: inDays(1), startHour: 16, duration: 2 },

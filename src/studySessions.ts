@@ -112,6 +112,26 @@ function findSlot(
   return null;
 }
 
+/** Start hours for up to `count` sessions placed earliest-first; `taken` is not modified. */
+function placeSessions(
+  taken: Interval[],
+  earliest: number,
+  windowEnd: number,
+  length: number,
+  count: number,
+  breakAfterStudy: number,
+): number[] {
+  const trial = [...taken];
+  const starts: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const start = findSlot(trial, earliest, windowEnd, length, breakAfterStudy);
+    if (start === null) break;
+    trial.push({ start, end: start + length, study: true });
+    starts.push(start);
+  }
+  return starts;
+}
+
 export function scheduleStudySessions(
   tasks: ExamTask[],
   prefs: StudyPreferences,
@@ -151,17 +171,21 @@ export function scheduleStudySessions(
         date === today && currentHour !== undefined
           ? Math.max(prefs.windowStartHour, Math.floor(currentHour) + 1)
           : prefs.windowStartHour;
-      let missing = 0;
+      const dayTaken = taken(date);
+      const place = (breakAfterStudy: number) =>
+        placeSessions(dayTaken, earliest, prefs.windowEndHour, prefs.sessionHours, prefs.sessionsPerDay, breakAfterStudy);
 
-      for (let index = 0; index < prefs.sessionsPerDay; index += 1) {
-        const dayTaken = taken(date);
-        const start =
-          findSlot(dayTaken, earliest, prefs.windowEndHour, prefs.sessionHours, 1) ??
-          findSlot(dayTaken, earliest, prefs.windowEndHour, prefs.sessionHours, 0);
-        if (start === null) {
-          missing += 1;
-          continue;
-        }
+      // Decide breaks for the whole day at once: placing breaks one session at a time can split
+      // the window into gaps too short for the last session, even though every session would
+      // fit back to back.
+      let starts = place(1);
+      if (starts.length < prefs.sessionsPerDay) {
+        const backToBack = place(0);
+        if (backToBack.length > starts.length) starts = backToBack;
+      }
+      const missing = prefs.sessionsPerDay - starts.length;
+
+      for (const [index, start] of starts.entries()) {
         dayTaken.push({ start, end: start + prefs.sessionHours, study: true });
         sessions.push({
           id: `study-${exam.id}-${date}-${index + 1}`,
