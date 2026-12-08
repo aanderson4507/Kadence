@@ -497,6 +497,18 @@ html[data-theme="dark"] .planner-day-column {
   border-color: #26332b;
 }
 
+html[data-theme="dark"] .planner-days-heading {
+  background: var(--theme-input);
+}
+
+html[data-theme="dark"] .planner-slot:hover {
+  background: rgba(143, 196, 166, 0.1);
+}
+
+html[data-theme="dark"] .planner-slot:hover::after {
+  color: #8fc4a6;
+}
+
 html[data-theme="dark"] .planner-day-column {
   background-image: linear-gradient(
     to bottom,

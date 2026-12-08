@@ -366,7 +366,9 @@
 
 .planner-calendar__scroll {
   width: 100%;
-  overflow-x: auto;
+  /* The full day scrolls inside the calendar; the day headings stay put. */
+  max-height: 560px;
+  overflow: auto;
   scrollbar-width: thin;
 }
 
@@ -382,9 +384,13 @@
 }
 
 .planner-days-heading {
+  position: sticky;
+  z-index: 3;
+  top: 0;
   height: 72px;
   border-top: 1px solid #e4e9e3;
   border-bottom: 1px solid #e4e9e3;
+  background: #fff;
 }
 
 .planner-time-heading {
@@ -431,21 +437,25 @@
   color: #39765a;
 }
 
+/* One row per hour, --planner-hour-height tall (set from plannerLayout.ts). */
 .planner-schedule {
-  height: 456px;
+  height: calc(24 * var(--planner-hour-height));
   background: #fff;
 }
 
 .planner-time-column {
   display: grid;
   height: 100%;
-  grid-template-rows: repeat(4, 114px);
+  grid-template-rows: repeat(24, var(--planner-hour-height));
 }
 
 .planner-time-column span {
-  padding: 12px 0 0 16px;
+  padding-left: 12px;
   color: #758078;
   font-size: 10px;
+  line-height: 1;
+  /* Sit each label on its hour line. */
+  transform: translateY(-5px);
 }
 
 .planner-day-column {
@@ -458,21 +468,23 @@
     transparent calc(100% - 1px),
     #edf0eb calc(100% - 1px)
   );
-  background-size: 100% 114px;
+  background-size: 100% var(--planner-hour-height);
 }
 
+/* Top = start time, height = duration; overlapping tasks share the width in columns. */
 .planner-event {
   position: absolute;
-  top: calc(var(--planner-event-row) * 114px + 14px);
-  left: 8px;
+  z-index: 1;
+  top: calc(var(--planner-event-start) * var(--planner-hour-height) + 1px);
+  left: calc(4px + (100% - 8px) * var(--planner-event-column) / var(--planner-event-columns));
   display: flex;
-  width: calc(100% - 16px);
-  height: 70px;
+  width: calc((100% - 8px) / var(--planner-event-columns) - 2px);
+  height: calc(var(--planner-event-length) * var(--planner-hour-height) - 2px);
   flex-direction: column;
   align-items: flex-start;
-  gap: 7px;
+  gap: 2px;
   overflow: hidden;
-  padding: 12px 8px 10px 12px;
+  padding: 5px 6px 4px 10px;
   border: 1px solid transparent;
   border-radius: 6px;
   cursor: pointer;
@@ -506,8 +518,8 @@
 
 .planner-event__accent {
   position: absolute;
-  top: 10px;
-  bottom: 10px;
+  top: 5px;
+  bottom: 5px;
   left: 0;
   width: 3px;
   border-radius: 2px;
@@ -530,6 +542,35 @@
   font-weight: 400;
   opacity: 0.75;
   white-space: nowrap;
+}
+
+/* One-hour tasks have room for one line of title. */
+.planner-event--short .planner-event__title {
+  -webkit-line-clamp: 1;
+}
+
+/* Empty hours: click to add a task there. */
+.planner-slot {
+  position: absolute;
+  top: calc(var(--planner-slot-hour) * var(--planner-hour-height));
+  left: 0;
+  width: 100%;
+  height: var(--planner-hour-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.planner-slot:hover {
+  background: rgba(57, 118, 90, 0.08);
+}
+
+.planner-slot:hover::after {
+  content: "+ Add";
+  color: #39765a;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .planner-legend {

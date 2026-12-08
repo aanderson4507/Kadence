@@ -12,6 +12,7 @@ import type {
   Task,
 } from "./api";
 import { errorMessage } from "./http";
+import { HOUR_HEIGHT, hourLabel, initialScrollHour, layoutDay } from "./plannerLayout";
 import { applyPriorityFilter, filterLabel, parseSavedFilter, togglePriority as toggleLevel } from "./priorityFilter";
 import QuickSetup, { type QuickTask } from "./QuickSetup";
 import { PRIORITY_LEVELS, showPriorities, type Priority } from "./taskPriority";
@@ -30,12 +31,7 @@ const plannerStatuses: PlannerStatus[] = ["Not started", "In progress", "Done"];
 const taskTypes: PlannerTaskType[] = ["Project", "Task", "Habit"];
 const goalSizes: GoalSizeLabel[] = ["Small", "Medium", "Big"];
 const reminderLevels = [0, 1, 2, 3, 4, 6];
-const timeSlots = [
-  { label: "12 AM", hour: 0 },
-  { label: "6 AM", hour: 6 },
-  { label: "12 PM", hour: 12 },
-  { label: "6 PM", hour: 18 },
-];
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const weekdayNames = ["Sun", "Mon", "Tues", "Wed", "Thurs", "Fri", "Sat"];
 const PRIORITY_FILTER_KEY = "kadence-planner-priorities";
 
@@ -164,6 +160,7 @@ function VisualPlanner({
   const [view, setView] = useState<PlannerView>("Week");
   const [focusedDate, setFocusedDate] = useState(() => toDateKey(new Date()));
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const calendarScrollRef = useRef<HTMLDivElement>(null);
   const [viewMenuOpen, setViewMenuOpen] = useState(false);
   const [priorityMenuOpen, setPriorityMenuOpen] = useState(false);
   const [visiblePriorities, setVisiblePriorities] = useState<Priority[]>(loadPriorityFilter);
@@ -270,15 +267,41 @@ function VisualPlanner({
     setSaveMessage(`${created.length} ${created.length === 1 ? "task added" : "tasks added"} to your week.`);
   }
 
-  function openNewEventPage() {
+  /** Opens Add Task; clicking an empty hour on the grid passes that day and hour. */
+  function openNewEventPage(date?: string, startHour?: number) {
     setFormError("");
     setSaveMessage("");
     setEditingEventId(null);
     setDeleteConfirmationOpen(false);
     const defaultDate = view === "Day" || visibleDateKeys.has(focusedDate) ? focusedDate : toDateKey(weekStart);
-    setDraft(createEmptyDraft(defaultDate));
+    const blank = createEmptyDraft(date ?? defaultDate);
+    setDraft(startHour === undefined ? blank : { ...blank, startHour });
     setScreen("add");
   }
+
+  // The grid opens at the morning, or earlier when something is planned before then.
+  useEffect(() => {
+    const scroller = calendarScrollRef.current;
+    if (screen !== "planner" || !scroller) return;
+    scroller.scrollTop = initialScrollHour(visibleEvents) * HOUR_HEIGHT;
+    // Only when the shown week, view or screen changes, not while the student scrolls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, weekStart, view]);
+
+  // A task selected off-screen (just saved, or opened from a reminder) is scrolled into view.
+  useEffect(() => {
+    const scroller = calendarScrollRef.current;
+    const event = visibleEvents.find((item) => item.id === selectedEventId);
+    if (!scroller || !event) return;
+    const headingHeight = scroller.querySelector(".planner-days-heading")?.clientHeight ?? 0;
+    const top = event.startHour * HOUR_HEIGHT;
+    const visibleTop = scroller.scrollTop;
+    const visibleBottom = scroller.scrollTop + scroller.clientHeight - headingHeight;
+    if (top < visibleTop || top + HOUR_HEIGHT > visibleBottom) {
+      scroller.scrollTop = Math.max(0, top - HOUR_HEIGHT);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedEventId, screen]);
 
   /** Goes to an event and selects it, turning its priority back on if the filter hid it. */
   function revealEvent(event: PlannerEvent) {
@@ -489,7 +512,7 @@ function VisualPlanner({
               </div>
               <p>A little structure. A little room to breathe.</p>
             </div>
-            <button className="planner-add-button" onClick={openNewEventPage} type="button">
+            <button className="planner-add-button" onClick={() => openNewEventPage()} type="button">
               <img alt="" src="/assets/planner-add.svg" />
               <span>Add a new task</span>
             </button>
@@ -649,10 +672,10 @@ function VisualPlanner({
               </div>
             </div>
 
-            <div aria-label={`${view} schedule`} className="planner-calendar__scroll">
+            <div aria-label={`${view} schedule`} className="planner-calendar__scroll" ref={calendarScrollRef}>
               <div
                 className="planner-calendar__grid"
-                style={{ "--planner-day-count": visibleDays.length } as CSSProperties}
+                style={{ "--planner-day-count": visibleDays.length, "--planner-hour-height": `${HOUR_HEIGHT}px` } as CSSProperties}
               >
                 <div className="planner-days-heading">
                   <div className="planner-time-heading">Time</div>
@@ -678,8 +701,8 @@ function VisualPlanner({
 
                 <div className="planner-schedule">
                   <div aria-hidden="true" className="planner-time-column">
-                    {timeSlots.map((slot) => (
-                      <span key={slot.label}>{slot.label}</span>
+                    {HOURS.map((hour) => (
+                      <span key={hour}>{hour === 0 ? "" : hourLabel(hour)}</span>
                     ))}
                   </div>
                   {visibleDays.map((date) => {
@@ -691,14 +714,34 @@ function VisualPlanner({
                         className="planner-day-column"
                         key={dateKey}
                       >
-                        {dayEvents.map((event) => (
+                        {/* Empty hours: click to add a task at that time. Out of the tab order; the
+                            "Add a new task" button is the keyboard route. */}
+                        {HOURS.map((hour) => (
+                          <button
+                            aria-label={`Add a task on ${formatShortDate(date)} at ${hourLabel(hour)}`}
+                            className="planner-slot"
+                            key={hour}
+                            onClick={() => openNewEventPage(dateKey, hour)}
+                            style={{ "--planner-slot-hour": hour } as CSSProperties}
+                            tabIndex={-1}
+                            type="button"
+                          />
+                        ))}
+                        {layoutDay(dayEvents).map(({ item: event, column, columns }) => (
                           <button
                             aria-pressed={selectedEventId === event.id}
-                            className={`planner-event planner-event--${categoryClass(event.category)}${event.sourceTaskId ? " planner-event--study" : ""}${selectedEventId === event.id ? " planner-event--selected" : ""}`}
+                            className={`planner-event planner-event--${categoryClass(event.category)}${event.sourceTaskId ? " planner-event--study" : ""}${selectedEventId === event.id ? " planner-event--selected" : ""}${event.duration <= 1 ? " planner-event--short" : ""}`}
                             key={event.id}
                             onClick={() => selectEvent(event)}
-                            style={{ "--planner-event-row": event.startHour / 6 } as CSSProperties}
-                            title={`${event.title} · ${event.priority} priority`}
+                            style={
+                              {
+                                "--planner-event-start": event.startHour,
+                                "--planner-event-length": Math.min(event.duration, 24 - event.startHour),
+                                "--planner-event-column": column,
+                                "--planner-event-columns": columns,
+                              } as CSSProperties
+                            }
+                            title={`${event.title} · ${hourLabel(event.startHour)} · ${event.priority} priority`}
                             type="button"
                           >
                             <span className="planner-event__accent" />
