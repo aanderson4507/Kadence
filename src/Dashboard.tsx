@@ -28,6 +28,17 @@ import Goals from "./Goals";
 import { errorMessage } from "./http";
 import { shouldDismissMenu } from "./menuDismiss";
 import {
+  equalPanelSizes,
+  keyboardResizeChange,
+  panelGridColumns as buildPanelGridColumns,
+  panelGridWidth as buildPanelGridWidth,
+  panelSharePercent,
+  panelSize,
+  pointerResizeChange,
+  removePanelSize,
+  resizePanelPair,
+} from "./panelLayout";
+import {
   findMissedTasks,
   missedPromptAllowed,
   planMissedTasks,
@@ -122,7 +133,6 @@ type PanelResizeStart = {
   containerWidth: number;
 };
 
-const minimumPanelWidth = 320;
 const NOTIFICATION_POLL_MS = 5 * 60 * 1000;
 const MISSED_CHECK_MS = 60 * 60 * 1000;
 const LAYOUT_SAVE_DELAY_MS = 600;
@@ -574,18 +584,16 @@ function Dashboard({
   const isPanelLayout = mode === "ADVANCED" && splitViewOpen && views.length > 1;
   const selectedView = views.find((view) => view.label === activeView) ?? null;
   const panelViews = isPanelLayout ? views : selectedView ? [selectedView] : [];
-  const panelGridColumns = panelViews
-    .flatMap((view, index) => [
-      `minmax(${isPanelLayout ? `${minimumPanelWidth}px` : "0"}, ${panelSizes[view.label] ?? 1}fr)`,
-      ...(index < panelViews.length - 1 ? ["12px"] : []),
-    ])
-    .join(" ");
-  const panelGridWidth = isPanelLayout
-    ? `max(100%, calc(${minimumPanelWidth * panelViews.length + 12 * (panelViews.length - 1)}px + 15vw))`
-    : "100%";
+  const panelLabels = panelViews.map((view) => view.label);
+  const panelGridColumns = buildPanelGridColumns(panelLabels, panelSizes, isPanelLayout);
+  const panelGridWidth = buildPanelGridWidth(panelViews.length, isPanelLayout);
 
-  function getMinimumPanelSize(totalSize: number, containerWidth: number) {
-    return Math.min(totalSize / 2, (minimumPanelWidth / Math.max(containerWidth, minimumPanelWidth * 2)) * totalSize);
+  function setPanelPair(leftLabel: string, rightLabel: string, sizes: { left: number; right: number }) {
+    setPanelSizes((currentSizes) => ({ ...currentSizes, [leftLabel]: sizes.left, [rightLabel]: sizes.right }));
+  }
+
+  function equalizePanels() {
+    setPanelSizes(equalPanelSizes(panelLabels));
   }
 
   function resizePanels(event: ReactPointerEvent<HTMLButtonElement>, leftView: View, rightView: View) {
@@ -597,8 +605,8 @@ function Dashboard({
         leftLabel: leftView.label,
         rightLabel: rightView.label,
         startX: event.clientX,
-        leftSize: panelSizes[leftView.label] ?? 1,
-        rightSize: panelSizes[rightView.label] ?? 1,
+        leftSize: panelSize(panelSizes, leftView.label),
+        rightSize: panelSize(panelSizes, rightView.label),
         containerWidth: event.currentTarget.parentElement?.clientWidth ?? window.innerWidth,
       };
       return;
@@ -610,42 +618,35 @@ function Dashboard({
       return;
     }
     const totalSize = resizeStart.leftSize + resizeStart.rightSize;
-    const minimumSize = getMinimumPanelSize(totalSize, resizeStart.containerWidth);
-    const leftSize = Math.min(
-      totalSize - minimumSize,
-      Math.max(minimumSize, resizeStart.leftSize + ((event.clientX - resizeStart.startX) / resizeStart.containerWidth) * totalSize),
+    const change = pointerResizeChange(event.clientX - resizeStart.startX, totalSize, resizeStart.containerWidth);
+    setPanelPair(
+      resizeStart.leftLabel,
+      resizeStart.rightLabel,
+      resizePanelPair(resizeStart.leftSize, resizeStart.rightSize, change, resizeStart.containerWidth),
     );
-    setPanelSizes((currentSizes) => ({
-      ...currentSizes,
-      [resizeStart.leftLabel]: leftSize,
-      [resizeStart.rightLabel]: totalSize - leftSize,
-    }));
   }
 
   function handlePanelResizeKeyDown(event: KeyboardEvent<HTMLButtonElement>, leftView: View, rightView: View) {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const leftSize = panelSize(panelSizes, leftView.label);
+    const rightSize = panelSize(panelSizes, rightView.label);
+    if (event.key === "Enter") {
+      // Enter puts the panels back to equal widths, like double-clicking the divider.
+      event.preventDefault();
+      equalizePanels();
+      return;
+    }
+    const change = keyboardResizeChange(event.key, leftSize + rightSize);
+    if (change === null) return;
     event.preventDefault();
-    const leftSize = panelSizes[leftView.label] ?? 1;
-    const rightSize = panelSizes[rightView.label] ?? 1;
-    const totalSize = leftSize + rightSize;
-    const step = totalSize * 0.05;
     const containerWidth = event.currentTarget.parentElement?.clientWidth ?? window.innerWidth;
-    const minimumSize = getMinimumPanelSize(totalSize, containerWidth);
-    const nextLeftSize = Math.min(
-      totalSize - minimumSize,
-      Math.max(minimumSize, leftSize + (event.key === "ArrowRight" ? step : -step)),
-    );
-    setPanelSizes((currentSizes) => ({
-      ...currentSizes,
-      [leftView.label]: nextLeftSize,
-      [rightView.label]: totalSize - nextLeftSize,
-    }));
+    setPanelPair(leftView.label, rightView.label, resizePanelPair(leftSize, rightSize, change, containerWidth));
   }
 
   function closeView(label: ViewLabel) {
     const closingIndex = views.findIndex((view) => view.label === label);
     const nextViews = views.filter((view) => view.label !== label);
     setViews(nextViews);
+    setPanelSizes((currentSizes) => removePanelSize(currentSizes, label));
     if (nextViews.length < 2) setSplitViewOpen(false);
     if (activeView === label) {
       setActiveView(nextViews[Math.min(closingIndex, nextViews.length - 1)]?.label ?? null);
@@ -1117,8 +1118,8 @@ function Dashboard({
             const isDisplayed = isOpen && (isPanelLayout || panelViews[0]?.label === view.label);
             const panelIndex = panelViews.findIndex((panelView) => panelView.label === view.label);
             const nextView = isPanelLayout && isOpen ? panelViews[panelIndex + 1] : undefined;
-            const leftSize = panelSizes[view.label] ?? 1;
-            const rightSize = nextView ? (panelSizes[nextView.label] ?? 1) : 0;
+            const leftSize = panelSize(panelSizes, view.label);
+            const rightSize = nextView ? panelSize(panelSizes, nextView.label) : 0;
             const panelOrder = isPanelLayout ? panelIndex * 2 : 0;
 
             return (
@@ -1135,11 +1136,13 @@ function Dashboard({
                 {nextView && (
                   <button
                     aria-label={`Resize ${view.label} and ${nextView.label} panels`}
+                    title="Drag or use arrow keys to resize. Double-click or press Enter to make panels equal."
                     aria-orientation="vertical"
                     aria-valuemax={100}
                     aria-valuemin={0}
-                    aria-valuenow={Math.round((leftSize / (leftSize + rightSize)) * 100)}
+                    aria-valuenow={panelSharePercent(leftSize, rightSize)}
                     className="workspace-panel-resizer"
+                    onDoubleClick={equalizePanels}
                     onKeyDown={(event) => handlePanelResizeKeyDown(event, view, nextView)}
                     onPointerCancel={(event) => resizePanels(event, view, nextView)}
                     onPointerDown={(event) => resizePanels(event, view, nextView)}

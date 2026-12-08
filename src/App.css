@@ -573,3 +573,57 @@
     flex-wrap: wrap;
   }
 }
+
+/* Panel-width layouts for views that only had window-width rules. These follow the
+   panel's own width, so a narrow split-view panel stacks its content instead of squishing it. */
+@container workspace-panel (max-width: 860px) {
+  .dashboard-content--split .breakdown-lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container workspace-panel (max-width: 600px) {
+  .dashboard-content--split .weekly-review {
+    gap: 16px;
+    padding: 16px;
+  }
+
+  .dashboard-content--split .weekly-review__header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dashboard-content--split .weekly-review__bars {
+    gap: 4px;
+  }
+
+  .dashboard-content--split .weekly-review__lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-content--split .breakdown-summary,
+  .dashboard-content--split .breakdown-card {
+    padding: 20px;
+  }
+}
+
+@container workspace-panel (max-width: 440px) {
+  .dashboard-content--split .weekly-review__stats,
+  .dashboard-content--split .breakdown-metrics,
+  .dashboard-content--split .breakdown-progress__stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-content--split .weekly-review__bar {
+    font-size: 10px;
+  }
+
+  .dashboard-content--split .breakdown-summary__heading {
+    flex-direction: column;
+  }
+
+  .dashboard-content--split .breakdown-page__header h1,
+  .dashboard-content--split .weekly-review h1 {
+    font-size: 22px;
+  }
+}
