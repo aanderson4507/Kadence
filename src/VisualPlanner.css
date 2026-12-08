@@ -1371,3 +1371,21 @@ button.planner-category-chip {
 .planner-study-jump:hover {
   background: #e2eaf8;
 }
+
+/* "Apply changes to" for repeating events (issue #13). */
+.planner-edit-page fieldset.planner-series-scope {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.planner-series-scope label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-transform: none;
+  cursor: pointer;
+}

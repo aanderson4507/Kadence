@@ -23,7 +23,13 @@ import {
   requireText,
   toDateOnly,
 } from "../validation.ts";
-import { expandOccurrences, parseRepeat, recurrenceRuleData } from "./recurrence.ts";
+import {
+  expandOccurrences,
+  parseEditScope,
+  parseRepeat,
+  recurrenceRuleData,
+  seriesChanges,
+} from "./recurrence.ts";
 import { requireUser } from "./taskService.ts";
 
 // Visual Planner events (user stories 2.8 add tasks to the planner #14, 2.3 filter by priority #11,
@@ -193,6 +199,24 @@ async function requireEditableEvent(db: Db, userId: string, eventId: string) {
   return existing;
 }
 
+/** Fields a "this and later repeats" edit copies to the later occurrences of a repeating event. */
+const EVENT_SERIES_FIELDS = [
+  "title",
+  "category",
+  "taskType",
+  "goalSize",
+  "priority",
+  "description",
+  "notes",
+  "remindersPerDay",
+  "startHour",
+  "durationHours",
+] as const;
+
+/**
+ * Edits an event. With scope "series", the EVENT_SERIES_FIELDS changes also apply to every later
+ * occurrence of a repeating event, such as a weekly class's time or reminders (issue #13).
+ */
 export async function updatePlannerEvent(
   db: Db,
   userId: string,
@@ -200,6 +224,7 @@ export async function updatePlannerEvent(
   body: Record<string, unknown>,
 ) {
   const existing = await requireEditableEvent(db, userId, eventId);
+  const scope = parseEditScope(body.scope);
   const data: Prisma.PlannerEventUncheckedUpdateInput = {};
 
   if (body.title !== undefined) data.title = requireText(body.title, "title", 200);
@@ -239,6 +264,13 @@ export async function updatePlannerEvent(
     data.originalEventDate = existing.eventDate;
   }
   const event = await db.plannerEvent.update({ where: { id: eventId }, data });
+  const forSeries = seriesChanges(data, EVENT_SERIES_FIELDS);
+  if (scope === "series" && existing.seriesId && Object.keys(forSeries).length > 0) {
+    await db.plannerEvent.updateMany({
+      where: { userId, seriesId: existing.seriesId, id: { not: eventId }, eventDate: { gte: existing.eventDate } },
+      data: forSeries,
+    });
+  }
   return serializePlannerEvent(event);
 }
 

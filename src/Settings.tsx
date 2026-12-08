@@ -22,6 +22,7 @@ import {
   type ThemePreference,
 } from "./settingsApi";
 import { AvailabilitySettings, ReminderFrequencySettings } from "./SchedulingSettings";
+import { desktopStatus, type DesktopPermission } from "./reminderAlerts";
 import { validateStudyPreferences, type StudyPreferences } from "./studySessions";
 
 type SettingsSection =
@@ -132,7 +133,16 @@ const accentOptions = [
 type Status = { kind: "info" | "success" | "error"; text: string } | null;
 type LoadState = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
 
+type DesktopNotificationsProp = {
+  enabled: boolean;
+  permission: DesktopPermission;
+  /** Resolves to a message when they can't be turned on. */
+  onChange: (enabled: boolean) => Promise<string | null>;
+};
+
 type SettingsProps = {
+  /** Desktop notifications for this browser (issue #13); they apply right away, not on Save. */
+  desktopNotifications: DesktopNotificationsProp;
   isDarkMode: boolean;
   onThemeChange: (theme: ThemePreference) => void;
   onExport: (preferences: object) => void;
@@ -143,6 +153,7 @@ type SettingsProps = {
 };
 
 function Settings({
+  desktopNotifications,
   isDarkMode,
   onExport,
   onSaved,
@@ -432,6 +443,11 @@ function Settings({
           )}
           {renderSaveRow()}
         </div>
+        {activeSection === "notifications" && (
+          <div className="settings-card">
+            <DesktopNotificationSettings value={desktopNotifications} />
+          </div>
+        )}
         {activeSection === "notifications" && userId && (
           <div className="settings-card">
             <ReminderFrequencySettings onSaved={onSaved} userId={userId} />
@@ -804,6 +820,36 @@ function NotificationSettings({
         <SelectSetting label="Do Not Disturb hours · Start time" onChange={(next) => onChange("quietStart", next)} options={timeOptions} value={value.quietStart} />
         <SelectSetting label="Do Not Disturb hours · End time" onChange={(next) => onChange("quietEnd", next)} options={timeOptions} value={value.quietEnd} />
       </div>
+    </SettingsPanel>
+  );
+}
+
+/** How reminders reach the student: always in Kadence, optionally as desktop pop-ups. */
+function DesktopNotificationSettings({ value }: { value: DesktopNotificationsProp }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const blocked = value.permission === "unsupported" || value.permission === "denied";
+
+  async function toggle(next: boolean) {
+    setBusy(true);
+    setProblem(await value.onChange(next));
+    setBusy(false);
+  }
+
+  return (
+    <SettingsPanel
+      title="How you get reminders"
+      description="Reminders always appear in Kadence's notification list. Desktop notifications apply right away on this browser."
+    >
+      <ToggleSetting
+        checked={value.enabled && !blocked}
+        disabled={busy || blocked}
+        label="Desktop notifications"
+        onChange={(next) => void toggle(next)}
+      />
+      <p className={`settings-study-preview${problem ? " is-error" : ""}`} role={problem ? "alert" : "status"}>
+        {problem ?? desktopStatus(value.enabled, value.permission)}
+      </p>
     </SettingsPanel>
   );
 }

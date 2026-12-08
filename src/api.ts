@@ -162,10 +162,13 @@ export async function createTask(userId: string, input: TaskInput) {
   return { task: fromApiTask(task), occurrenceCount: task.occurrenceCount };
 }
 
-export async function updateTask(userId: string, taskId: string, changes: TaskChanges) {
+/** "series" also applies the change to the later occurrences of a repeating item. */
+export type EditScope = "one" | "series";
+
+export async function updateTask(userId: string, taskId: string, changes: TaskChanges, scope: EditScope = "one") {
   const task = await request<ApiTask>(`${base(userId)}/tasks/${taskId}`, "Your change wasn't saved.", {
     method: "PATCH",
-    json: taskBody(changes),
+    json: { ...taskBody(changes), ...(scope === "series" && { scope }) },
   });
   return fromApiTask(task);
 }
@@ -446,11 +449,16 @@ export async function createPlannerEvents(userId: string, inputs: Partial<Planne
   return events.map(fromApiEvent);
 }
 
-export async function updatePlannerEvent(userId: string, eventId: string, changes: Partial<PlannerEventInput>) {
+export async function updatePlannerEvent(
+  userId: string,
+  eventId: string,
+  changes: Partial<PlannerEventInput>,
+  scope: EditScope = "one",
+) {
   const event = await request<ApiPlannerEvent>(
     `${base(userId)}/planner-events/${eventId}`,
     "Your changes weren't saved.",
-    { method: "PATCH", json: eventBody(changes) },
+    { method: "PATCH", json: { ...eventBody(changes), ...(scope === "series" && { scope }) } },
   );
   return fromApiEvent(event);
 }
@@ -577,14 +585,15 @@ export async function saveWeeklyReflection(userId: string, weekStart: string, re
 
 // --- Reminder frequency and open time slots (Settings) ----------------------------------------
 
-export type ReminderRule = { priority: Priority; remindersPerDay: number; channel: "IN_APP" | "EMAIL" | "PUSH" };
+/** Reminders a day for a priority. Reminders are delivered in Kadence and, optionally, on the desktop. */
+export type ReminderRule = { priority: Priority; remindersPerDay: number };
 
 export async function fetchReminderRules(userId: string) {
   const rules = await request<(Omit<ReminderRule, "priority"> & { priority: string })[]>(
     `${base(userId)}/reminder-rules`,
     "Couldn't load your reminder frequency.",
   );
-  return rules.map((rule) => ({ ...rule, priority: priorities.fromApi(rule.priority, "None") }));
+  return rules.map((rule) => ({ priority: priorities.fromApi(rule.priority, "None"), remindersPerDay: rule.remindersPerDay }));
 }
 
 export async function saveReminderRules(userId: string, rules: ReminderRule[]) {
@@ -593,7 +602,7 @@ export async function saveReminderRules(userId: string, rules: ReminderRule[]) {
     "Your reminder frequency wasn't saved.",
     { method: "PUT", json: { rules: rules.map((rule) => ({ ...rule, priority: priorities.toApi(rule.priority) })) } },
   );
-  return saved.map((rule) => ({ ...rule, priority: priorities.fromApi(rule.priority, "None") }));
+  return saved.map((rule) => ({ priority: priorities.fromApi(rule.priority, "None"), remindersPerDay: rule.remindersPerDay }));
 }
 
 export type AvailabilityWindow = { weekday: number; startMinute: number; endMinute: number };

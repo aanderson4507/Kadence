@@ -15,7 +15,13 @@ import {
   todayDateOnly,
 } from "../validation.ts";
 import { syncGoalCompletion } from "./goalCompletion.ts";
-import { expandOccurrences, parseRepeat, recurrenceRuleData } from "./recurrence.ts";
+import {
+  expandOccurrences,
+  parseEditScope,
+  parseRepeat,
+  recurrenceRuleData,
+  seriesChanges,
+} from "./recurrence.ts";
 
 // Tasks back the To-do list, Priority setter, exam study plan, reminders, weekly review and
 // missed-task rescheduling.
@@ -110,9 +116,13 @@ export async function createTask(db: Db, userId: string, body: Record<string, un
   return { ...serializeTask(first), occurrenceCount: dates.length };
 }
 
+/** Fields a "this and later repeats" edit copies to the later occurrences of a repeating task. */
+const TASK_SERIES_FIELDS = ["title", "category", "priority", "isExam", "remindersPerDay"] as const;
+
 /**
  * Edits any subset of a task's fields. Setting completed also sets/clears completedDate, which the
- * database requires to move together.
+ * database requires to move together. With scope "series", the TASK_SERIES_FIELDS changes also
+ * apply to every later occurrence of a repeating task (issue #13: remind me more about this class).
  */
 export async function updateTask(
   db: Db,
@@ -122,6 +132,7 @@ export async function updateTask(
 ) {
   const existing = await db.task.findFirst({ where: { id: taskId, userId } });
   if (!existing) throw new NotFoundError("Task not found.");
+  const scope = parseEditScope(body.scope);
 
   const data: Prisma.TaskUncheckedUpdateInput = {};
   if (body.title !== undefined) data.title = requireText(body.title, "title", 200);
@@ -153,6 +164,13 @@ export async function updateTask(
     );
   }
   const task = await db.task.update({ where: { id: taskId }, data });
+  const forSeries = seriesChanges(data, TASK_SERIES_FIELDS);
+  if (scope === "series" && existing.seriesId && existing.dueDate && Object.keys(forSeries).length > 0) {
+    await db.task.updateMany({
+      where: { userId, seriesId: existing.seriesId, id: { not: taskId }, dueDate: { gte: existing.dueDate } },
+      data: forSeries,
+    });
+  }
   // Linked tasks are goal steps: keep goal completion in step with them.
   const stepMode = task.completed ? "complete" : "reopen";
   if (task.goalId !== existing.goalId) {

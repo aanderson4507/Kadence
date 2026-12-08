@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import "./VisualPlanner.css";
 import type {
+  EditScope,
   GoalSizeLabel,
   PlannerCategory,
   PlannerEvent,
@@ -144,7 +145,7 @@ type VisualPlannerProps = {
   tasks: Task[];
   onCreate: (input: PlannerEventInput) => Promise<PlannerEvent[]>;
   onCreateMany: (inputs: Partial<PlannerEventInput>[]) => Promise<PlannerEvent[]>;
-  onUpdate: (eventId: string, changes: Partial<PlannerEventInput>) => Promise<PlannerEvent>;
+  onUpdate: (eventId: string, changes: Partial<PlannerEventInput>, scope?: EditScope) => Promise<PlannerEvent>;
   onDelete: (eventId: string, scope?: "one" | "series") => Promise<void>;
   quickSetupRequest?: number;
   focusEventId: { id: string; nonce: number } | null;
@@ -172,6 +173,8 @@ function VisualPlanner({
   const [draft, setDraft] = useState<PlannerDraft>(() => createEmptyDraft(toDateKey(new Date())));
   const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** For repeating events: edit only this one, or this and later repeats (issue #13). */
+  const [editScope, setEditScope] = useState<EditScope>("series");
   const [saveMessage, setSaveMessage] = useState("");
   const [formError, setFormError] = useState("");
   const priorityMenuRef = useRef<HTMLDivElement>(null);
@@ -288,6 +291,7 @@ function VisualPlanner({
     setFormError("");
     setSaveMessage("");
     setEditingEventId(selectedEvent.id);
+    setEditScope("series");
     setDeleteConfirmationOpen(false);
     setDraft({
       title: selectedEvent.title,
@@ -368,9 +372,11 @@ function VisualPlanner({
     try {
       let saved: PlannerEvent;
       let count = 1;
+      const appliesToSeries = Boolean(editingEvent?.seriesId) && editScope === "series";
       if (editingEventId) {
         const { repeat: _repeat, ...changes } = input;
-        saved = await onUpdate(editingEventId, changes);
+        // The date belongs to this occurrence only; the server never copies it to the series.
+        saved = await onUpdate(editingEventId, changes, appliesToSeries ? "series" : "one");
       } else {
         const created = await onCreate(input);
         saved = created[0];
@@ -382,7 +388,7 @@ function VisualPlanner({
       setView("Week");
       setSaveMessage(
         editingEventId
-          ? `${title} updated in your planner and calendar.`
+          ? `${title}${appliesToSeries ? " and its later repeats" : ""} updated in your planner and calendar.`
           : count > 1
             ? `${title} added ${count} times in your planner and calendar.`
             : `${title} added in your planner and calendar.`,
@@ -1091,6 +1097,28 @@ function VisualPlanner({
               <textarea onChange={(event) => updateDraft("notes", event.target.value)} value={draft.notes} />
             </label>
           </div>
+
+          {editingEvent?.seriesId && (
+            <fieldset className="planner-edit-field planner-series-scope">
+              <legend>This task repeats. Apply changes to</legend>
+              {(
+                [
+                  ["series", "This and later repeats"],
+                  ["one", "Only this one"],
+                ] as const
+              ).map(([value, label]) => (
+                <label key={value}>
+                  <input
+                    checked={editScope === value}
+                    name="planner-series-scope"
+                    onChange={() => setEditScope(value)}
+                    type="radio"
+                  />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           <footer className="planner-edit-page__footer">
             <span className={`planner-category-chip planner-category-chip--${categoryClass(draft.category)}`}>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ReminderRule, Task, TaskChanges } from "./api";
+import type { EditScope, ReminderRule, Task, TaskChanges } from "./api";
 import { errorMessage } from "./http";
 import { describeUrgency, sortTasksByPriority, todayKey, type Priority } from "./taskPriority";
 import "./PrioritySetter.css";
@@ -7,7 +7,7 @@ import "./PrioritySetter.css";
 type PrioritySetterProps = {
   tasks: Task[];
   reminderRules: ReminderRule[];
-  onUpdate: (taskId: string, changes: TaskChanges) => Promise<Task>;
+  onUpdate: (taskId: string, changes: TaskChanges, scope?: EditScope) => Promise<Task>;
 };
 
 const priorityOptions: { value: Priority; description: string }[] = [
@@ -30,6 +30,8 @@ function PrioritySetter({ tasks, reminderRules, onUpdate }: PrioritySetterProps)
   const [draftPriority, setDraftPriority] = useState<Priority>(tasks[0]?.priority ?? "None");
   const [draftExam, setDraftExam] = useState(tasks[0]?.isExam ?? false);
   const [draftReminders, setDraftReminders] = useState<number | null>(tasks[0]?.remindersPerDay ?? null);
+  // Repeating tasks (a weekly class) usually change as a whole, so that is the default.
+  const [scope, setScope] = useState<EditScope>("series");
   const [saving, setSaving] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [error, setError] = useState("");
@@ -61,6 +63,7 @@ function PrioritySetter({ tasks, reminderRules, onUpdate }: PrioritySetterProps)
     setDraftPriority(task.priority);
     setDraftExam(Boolean(task.isExam));
     setDraftReminders(task.remindersPerDay);
+    setScope("series");
     setAnnouncement("");
     setError("");
   }
@@ -92,11 +95,12 @@ function PrioritySetter({ tasks, reminderRules, onUpdate }: PrioritySetterProps)
     setSaving(true);
     setError("");
     try {
-      await onUpdate(selectedTask.id, {
-        priority: draftPriority,
-        isExam: draftExam,
-        remindersPerDay: draftReminders,
-      });
+      const appliesToSeries = Boolean(selectedTask.seriesId) && scope === "series";
+      await onUpdate(
+        selectedTask.id,
+        { priority: draftPriority, isExam: draftExam, remindersPerDay: draftReminders },
+        appliesToSeries ? "series" : "one",
+      );
       const examNote =
         draftExam && !selectedTask.isExam
           ? selectedTask.dueDate
@@ -105,7 +109,7 @@ function PrioritySetter({ tasks, reminderRules, onUpdate }: PrioritySetterProps)
           : !draftExam && selectedTask.isExam
             ? " Its study sessions were removed."
             : "";
-      setAnnouncement(`Saved: ${draftPriority} priority.${examNote}`);
+      setAnnouncement(`Saved: ${draftPriority} priority${appliesToSeries ? " for this task and its later repeats" : ""}.${examNote}`);
     } catch (saveError) {
       // The choices stay selected so Save can be tried again.
       setError(errorMessage(saveError));
@@ -272,6 +276,31 @@ function PrioritySetter({ tasks, reminderRules, onUpdate }: PrioritySetterProps)
                     </span>
                   </span>
                 </label>
+
+                {selectedTask.seriesId && (
+                  <fieldset className="priority-series-scope">
+                    <legend>This task repeats. Apply changes to</legend>
+                    {(
+                      [
+                        ["series", "This and later repeats"],
+                        ["one", "Only this one"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <label key={value}>
+                        <input
+                          checked={scope === value}
+                          name="priority-series-scope"
+                          onChange={() => {
+                            setScope(value);
+                            setAnnouncement("");
+                          }}
+                          type="radio"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
               </>
             ) : (
               <p className="priority-empty priority-empty--settings">Select a task to set its priority.</p>

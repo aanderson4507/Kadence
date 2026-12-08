@@ -128,3 +128,22 @@ export function recurrenceRuleData(
     maxOccurrences: rule.maxOccurrences,
   };
 }
+
+// --- Editing a repeat ------------------------------------------------------------------------
+
+/** "one" edits a single occurrence; "series" also edits every later occurrence in its series. */
+export type EditScope = "one" | "series";
+
+export function parseEditScope(value: unknown): EditScope {
+  if (value === undefined || value === "one") return "one";
+  if (value === "series") return "series";
+  throw new ValidationError('scope must be "one" or "series".');
+}
+
+/**
+ * The part of an update that carries over to later occurrences: what the item is and how it
+ * reminds, never its date, completion or status, which belong to each occurrence.
+ */
+export function seriesChanges<Data extends object>(data: Data, fields: readonly (keyof Data)[]): Partial<Data> {
+  return Object.fromEntries(fields.filter((field) => data[field] !== undefined).map((field) => [field, data[field]])) as Partial<Data>;
+}

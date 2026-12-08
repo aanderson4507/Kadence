@@ -35,9 +35,16 @@ import {
   type MissedPlan,
 } from "./missedTasks";
 import PrioritySetter from "./PrioritySetter";
+import {
+  DESKTOP_NOTIFICATIONS_KEY,
+  describeReminder,
+  desktopAlerts,
+  newReminders,
+  type DesktopPermission,
+} from "./reminderAlerts";
 import { currentUser, initials, signOut, type SessionUser } from "./session";
 import Settings from "./Settings";
-import { addDaysToKey, todayKey } from "./taskPriority";
+import { todayKey } from "./taskPriority";
 import TodoList from "./TodoList";
 import VisualPlanner from "./VisualPlanner";
 import WeeklyReview from "./WeeklyReview";
@@ -120,42 +127,20 @@ const NOTIFICATION_POLL_MS = 5 * 60 * 1000;
 const MISSED_CHECK_MS = 60 * 60 * 1000;
 const LAYOUT_SAVE_DELAY_MS = 600;
 
-function formatToday(date: Date) {
-  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(date);
+function readDesktopSetting() {
+  try {
+    return window.localStorage.getItem(DESKTOP_NOTIFICATIONS_KEY) === "on";
+  } catch {
+    return false; // storage unavailable
+  }
 }
 
-function describeNotification(notification: AppNotification, today: string) {
-  const { task, plannerEvent } = notification;
-  switch (notification.type) {
-    case "DAILY_PLANNING":
-      return { title: "Plan your day", detail: "Take a minute to look over today's tasks and planner." };
-    case "WEEKLY_REVIEW":
-      return { title: "Weekly review", detail: "It's time to review what you finished this week." };
-    case "DEADLINE":
-    case "UPCOMING_TASK":
-      if (task) {
-        const due = task.dueDate ?? "";
-        const when =
-          due === today
-            ? "is due today"
-            : due < today
-              ? "was due earlier"
-              : due === addDaysToKey(today, 1)
-                ? "is due tomorrow"
-                : `is due ${new Date(`${due}T00:00:00`).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}`;
-        return { title: task.title, detail: `${notification.type === "DEADLINE" ? "Deadline: " : ""}${task.title} ${when}.` };
-      }
-      if (plannerEvent) {
-        const hour = plannerEvent.startHour;
-        return {
-          title: plannerEvent.title,
-          detail: `Starts at ${hour % 12 || 12}:00 ${hour < 12 ? "AM" : "PM"} today.`,
-        };
-      }
-      return { title: "Reminder", detail: "Something on your list needs attention." };
-    default:
-      return { title: "Reminder", detail: "Something on your list needs attention." };
-  }
+function desktopPermission(): DesktopPermission {
+  return typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported";
+}
+
+function formatToday(date: Date) {
+  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric" }).format(date);
 }
 
 function Dashboard({
@@ -181,6 +166,9 @@ function Dashboard({
   const [preferences, setPreferences] = useState<WorkspacePreferences | null>(null);
   const [feed, setFeed] = useState<NotificationFeed>({ notifications: [], unreadCount: 0, scheduledLaterToday: 0 });
   const [banner, setBanner] = useState<Banner>(null);
+  // Desktop notifications (issue #13) are a choice for this browser, so they live in localStorage.
+  const [desktopEnabled, setDesktopEnabled] = useState(() => readDesktopSetting());
+  const seenReminders = useRef<Set<string> | null>(null);
   const userId = user?.id ?? null;
 
   // --- Workspace layout -----------------------------------------------------------------------
@@ -298,6 +286,40 @@ function Dashboard({
     return () => window.clearInterval(timer);
   }, [userId]);
 
+  // New reminders also pop up on the desktop when the student turned that on (issue #13).
+  const openNotificationRef = useRef(openNotification);
+  openNotificationRef.current = openNotification;
+  useEffect(() => {
+    const fresh = newReminders(feed.notifications, seenReminders.current);
+    seenReminders.current = new Set([...(seenReminders.current ?? []), ...feed.notifications.map((item) => item.id)]);
+    if (!desktopEnabled || fresh.length === 0 || desktopPermission() !== "granted") return;
+    for (const alert of desktopAlerts(fresh, todayKey())) {
+      const popup = new Notification(alert.title, { body: alert.body, tag: alert.tag, icon: "/assets/brand-sprout.svg" });
+      popup.onclick = () => {
+        window.focus();
+        const reminder = feed.notifications.find((item) => item.id === alert.reminder?.id);
+        if (reminder) void openNotificationRef.current(reminder);
+        popup.close();
+      };
+    }
+  }, [feed, desktopEnabled]);
+
+  /** Turns desktop notifications on or off; returns a message when they can't be turned on. */
+  async function changeDesktopNotifications(enabled: boolean): Promise<string | null> {
+    if (enabled) {
+      if (desktopPermission() === "unsupported") return "This browser can't show desktop notifications.";
+      const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+      if (permission !== "granted") return "Desktop notifications are blocked. Allow them in your browser's site settings first.";
+    }
+    try {
+      window.localStorage.setItem(DESKTOP_NOTIFICATIONS_KEY, enabled ? "on" : "off");
+    } catch {
+      // Storage unavailable: the choice lasts until the page is closed.
+    }
+    setDesktopEnabled(enabled);
+    return null;
+  }
+
   // Missed tasks are detected on open and every hour (issue #3).
   useEffect(() => {
     if (!userId) return;
@@ -332,10 +354,11 @@ function Dashboard({
       void afterChange(id);
       return { task, occurrenceCount };
     },
-    async update(taskId: string, changes: api.TaskChanges) {
+    async update(taskId: string, changes: api.TaskChanges, scope: api.EditScope = "one") {
       const id = requireUserId();
-      const task = await api.updateTask(id, taskId, changes);
-      setTasks((current) => current.map((item) => (item.id === taskId ? task : item)));
+      const task = await api.updateTask(id, taskId, changes, scope);
+      if (scope === "series") setTasks(await api.fetchTasks(id));
+      else setTasks((current) => current.map((item) => (item.id === taskId ? task : item)));
       void afterChange(id);
       return task;
     },
@@ -403,10 +426,11 @@ function Dashboard({
       void afterChange(id);
       return created;
     },
-    async update(eventId: string, changes: Partial<api.PlannerEventInput>) {
+    async update(eventId: string, changes: Partial<api.PlannerEventInput>, scope: api.EditScope = "one") {
       const id = requireUserId();
-      const event = await api.updatePlannerEvent(id, eventId, changes);
-      setPlannerEvents((current) => current.map((item) => (item.id === eventId ? event : item)));
+      const event = await api.updatePlannerEvent(id, eventId, changes, scope);
+      if (scope === "series") setPlannerEvents(await api.fetchPlannerEvents(id));
+      else setPlannerEvents((current) => current.map((item) => (item.id === eventId ? event : item)));
       void afterChange(id);
       return event;
     },
@@ -905,7 +929,7 @@ function Dashboard({
                 ) : (
                   <ul className="notification-list">
                     {feed.notifications.map((notification) => {
-                      const text = describeNotification(notification, today);
+                      const text = describeReminder(notification, today);
                       return (
                         <li key={notification.id}>
                           <button
@@ -1134,6 +1158,7 @@ function Dashboard({
       <div className="dashboard-content" hidden={!settingsOpen}>
         {userId && (
           <Settings
+            desktopNotifications={{ enabled: desktopEnabled, permission: desktopPermission(), onChange: changeDesktopNotifications }}
             isDarkMode={isDarkMode}
             onExport={exportKadenceData}
             onSaved={() => {

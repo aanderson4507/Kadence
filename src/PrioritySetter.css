@@ -581,3 +581,26 @@
   color: var(--color-brand);
   font-size: 11px;
 }
+
+/* "Apply changes to" for repeating tasks (issue #13). */
+.priority-series-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.priority-series-scope legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.priority-series-scope label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
