@@ -3,6 +3,7 @@ import "./WeeklyReview.css";
 import { fetchWeeklyReview, saveWeeklyReflection, type Task, type WeeklyReview as Review } from "./api";
 import { errorMessage } from "./http";
 import { addDaysToKey } from "./taskPriority";
+import { reviewVisuals, weekSegments, weekSegmentsSummary } from "./weeklyReviewVisuals";
 
 // User story 1.4 (issue #5): what I finished and what is still left this week. Every number is
 // computed by the server from saved tasks, goals, milestones and planner time.
@@ -76,6 +77,8 @@ function WeeklyReview({ userId, dataVersion, onOpenTask }: WeeklyReviewProps) {
 
   const items = new Set(review.preferences.summaryItems);
   const total = review.completed.length + review.pending.length + review.overdue.length;
+  const visuals = reviewVisuals(review.preferences.visualization);
+  const segments = weekSegments(review.completed.length, review.pending.length, review.overdue.length);
   const maxPerDay = Math.max(1, ...review.days.map((day) => Math.max(day.completed, day.due)));
   const stats = [
     { key: "TASKS_COMPLETED", label: "Tasks completed", value: `${review.completed.length}`, note: `of ${total} this week` },
@@ -124,18 +127,59 @@ function WeeklyReview({ userId, dataVersion, onOpenTask }: WeeklyReviewProps) {
         ))}
       </div>
 
-      <div
-        aria-label={`${review.completionRate}% of this week's tasks completed`}
-        aria-valuemax={100}
-        aria-valuemin={0}
-        aria-valuenow={review.completionRate}
-        className="weekly-review__progress"
-        role="progressbar"
-      >
-        <span style={{ width: `${review.completionRate}%` }} />
-      </div>
+      {visuals.weekBar && (
+        <figure className="weekly-review__glance">
+          <figcaption>Week at a glance</figcaption>
+          <div aria-label={weekSegmentsSummary(segments)} className="weekly-review__segments" role="img">
+            {total === 0 ? (
+              <span className="weekly-review__segment weekly-review__segment--empty" />
+            ) : (
+              segments
+                .filter((segment) => segment.count > 0)
+                .map((segment) => (
+                  <span
+                    className={`weekly-review__segment weekly-review__segment--${segment.key}`}
+                    key={segment.key}
+                    style={{ flexGrow: segment.count }}
+                    title={`${segment.label}: ${segment.count} (${segment.percent}%)`}
+                  />
+                ))
+            )}
+          </div>
+          <ul aria-hidden="true" className="weekly-review__legend">
+            {segments.map((segment) => (
+              <li key={segment.key}>
+                <span className={`weekly-review__swatch weekly-review__segment--${segment.key}`} />
+                {segment.label} <strong>{segment.count}</strong>
+                {total > 0 ? ` (${segment.percent}%)` : ""}
+              </li>
+            ))}
+          </ul>
+        </figure>
+      )}
 
-      {review.preferences.visualization === "CHARTS" && (
+      {visuals.progressBar && (
+        <div
+          aria-label={`${review.completionRate}% of this week's tasks completed`}
+          aria-valuemax={100}
+          aria-valuemin={0}
+          aria-valuenow={review.completionRate}
+          className="weekly-review__progress"
+          role="progressbar"
+        >
+          <span style={{ width: `${review.completionRate}%` }} />
+        </div>
+      )}
+
+      {visuals.percentages && (
+        <p className="weekly-review__percentages">
+          {total === 0
+            ? "No tasks this week."
+            : segments.map((segment) => `${segment.percent}% ${segment.label.toLowerCase()}`).join(" · ")}
+        </p>
+      )}
+
+      {visuals.dailyChart && (
         <figure className="weekly-review__chart">
           <figcaption>Tasks completed each day</figcaption>
           <div className="weekly-review__bars" aria-hidden="true">

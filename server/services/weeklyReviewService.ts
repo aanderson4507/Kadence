@@ -38,7 +38,8 @@ export function summarizeWeek(tasks: ReviewTask[], weekStart: string, weekEnd: s
     return {
       date,
       completed: completed.filter((task) => task.completedDate === date).length,
-      due: tasks.filter((task) => task.dueDate === date).length,
+      // Parked backlog tasks aren't in any of the review's lists, so they don't count as due either.
+      due: tasks.filter((task) => task.dueDate === date && (task.completed || !task.inBacklog)).length,
     };
   });
 

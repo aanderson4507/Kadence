@@ -279,3 +279,83 @@
     padding: 16px;
   }
 }
+
+/* Week at a glance: completed / still to do / overdue as one stacked bar. */
+.weekly-review {
+  --review-pending: #8fa9c4;
+  --review-overdue: #c0563f;
+}
+
+.weekly-review__glance {
+  display: flex;
+  margin: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.weekly-review__glance figcaption {
+  font-weight: 600;
+}
+
+.weekly-review__segments {
+  display: flex;
+  overflow: hidden;
+  height: 18px;
+  gap: 2px;
+  border-radius: 9px;
+  background: var(--review-track);
+}
+
+.weekly-review__segment {
+  min-width: 6px;
+  flex: 1 1 0;
+}
+
+.weekly-review__segment--completed {
+  background: var(--review-brand);
+}
+
+.weekly-review__segment--pending {
+  background: var(--review-pending);
+}
+
+.weekly-review__segment--overdue {
+  background: var(--review-overdue);
+}
+
+.weekly-review__segment--empty {
+  background: transparent;
+}
+
+.weekly-review__legend {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  gap: 6px 18px;
+  color: var(--review-muted);
+  font-size: 13px;
+  list-style: none;
+}
+
+.weekly-review__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.weekly-review__legend strong {
+  color: var(--theme-text, inherit);
+}
+
+.weekly-review__swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.weekly-review__percentages {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}

@@ -65,6 +65,21 @@ describe("summarizeWeek", () => {
     assert.deepEqual(summary.days[6], { date: "2026-11-22", completed: 0, due: 0 });
   });
 
+  it("leaves parked backlog tasks out of the chart's due counts, matching the lists", () => {
+    const summary = summarizeWeek(
+      [
+        task({ title: "parked", dueDate: "2026-11-19", inBacklog: true }),
+        task({ title: "open", dueDate: "2026-11-19" }),
+        task({ title: "done from backlog", dueDate: "2026-11-19", inBacklog: true, completed: true, completedDate: "2026-11-19" }),
+      ],
+      ...week,
+      "2026-11-18",
+    );
+    assert.deepEqual(summary.days[3], { date: "2026-11-19", completed: 1, due: 2 });
+    const listed = summary.completed.length + summary.pending.length + summary.overdue.length;
+    assert.equal(listed, 2);
+  });
+
   it("reports 0% for an empty week instead of dividing by zero", () => {
     assert.equal(summarizeWeek([], ...week, "2026-11-18").completionRate, 0);
   });
