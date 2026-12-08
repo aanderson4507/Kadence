@@ -26,6 +26,7 @@ import type {
 import Breakdown from "./Breakdown";
 import Goals from "./Goals";
 import { errorMessage } from "./http";
+import { shouldDismissMenu } from "./menuDismiss";
 import PrioritySetter from "./PrioritySetter";
 import { currentUser, initials, signOut, type SessionUser } from "./session";
 import Settings from "./Settings";
@@ -186,6 +187,20 @@ function Dashboard({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [openMenu, setOpenMenu] = useState<UtilityMenu>(null);
+  // An open menu closes on Escape or a press outside it (see menuDismiss.ts).
+  const menuIsOpen = openMenu !== null;
+  useEffect(() => {
+    if (!menuIsOpen) return;
+    const dismiss = (event: globalThis.KeyboardEvent | PointerEvent) => {
+      if (shouldDismissMenu(event)) setOpenMenu(null);
+    };
+    document.addEventListener("keydown", dismiss);
+    document.addEventListener("pointerdown", dismiss);
+    return () => {
+      document.removeEventListener("keydown", dismiss);
+      document.removeEventListener("pointerdown", dismiss);
+    };
+  }, [menuIsOpen]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickSetupRequest, setQuickSetupRequest] = useState(0);
   const [focus, setFocus] = useState<Focus>(null);
@@ -837,12 +852,13 @@ function Dashboard({
           <UtilityButton
             active={openMenu === "notifications"}
             badgeCount={feed.unreadCount}
+            isMenuToggle
             label="Notifications"
             onClick={() => toggleMenu("notifications")}
             src="/assets/notifications.svg"
           />
           <UtilityButton active={settingsOpen} label="Settings" onClick={toggleSettings} src="/assets/settings.svg" />
-          <div className="utility-control">
+          <div className="utility-control" data-menu-root="">
             <button
               aria-expanded={openMenu === "profile"}
               aria-label="Open profile menu"
@@ -856,7 +872,7 @@ function Dashboard({
         </div>
 
         {(openMenu === "notifications" || openMenu === "profile") && (
-          <div className="utility-popover" role="dialog" aria-label={openMenu === "notifications" ? "Notifications" : "Profile"}>
+          <div className="utility-popover" role="dialog" data-menu-root="" aria-label={openMenu === "notifications" ? "Notifications" : "Profile"}>
             {openMenu === "notifications" && (
               <>
                 <div className="notification-heading">
@@ -1008,7 +1024,7 @@ function Dashboard({
           </div>
         ))}
         {mode === "SIMPLE" && (
-          <div className="more-views">
+          <div className="more-views" data-menu-root="">
             <button
               aria-expanded={openMenu === "more"}
               aria-haspopup="menu"
@@ -1149,11 +1165,13 @@ type UtilityButtonProps = {
   onClick: () => void;
   src: string;
   badgeCount?: number;
+  /** Marks the button as a menu toggle, so pressing it isn't treated as a click outside the menu. */
+  isMenuToggle?: boolean;
 };
 
-function UtilityButton({ active, label, onClick, src, badgeCount }: UtilityButtonProps) {
+function UtilityButton({ active, label, onClick, src, badgeCount, isMenuToggle = false }: UtilityButtonProps) {
   return (
-    <div className="utility-control">
+    <div className="utility-control" data-menu-root={isMenuToggle ? "" : undefined}>
       <button aria-expanded={active} aria-label={label} className="icon-button" onClick={onClick} type="button">
         <img src={src} alt="" />
         {badgeCount !== undefined && badgeCount > 0 && (
