@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { Goal, GoalChanges, GoalInput, GoalSize } from "./api";
 import { errorMessage } from "./http";
-import { PRIORITY_LEVELS, PRIORITY_WEIGHTS, type Priority } from "./taskPriority";
+import { sortGoalsByPriority } from "./goalOrder";
+import { PRIORITY_LEVELS, type Priority } from "./taskPriority";
 import "./Goals.css";
 
 type GoalCategory = "Big goals" | "Medium goals" | "Small goals";
@@ -81,9 +82,7 @@ function Goals({
   const bigGoals = goals.filter((goal) => goal.size === "BIG" && goal.status !== "ARCHIVED");
   const overallProgress =
     bigGoals.length === 0 ? 0 : Math.round(bigGoals.reduce((total, goal) => total + goal.progress, 0) / bigGoals.length);
-  const spotlight = [...activeGoals]
-    .filter((goal) => goal.size === "BIG")
-    .sort((a, b) => PRIORITY_WEIGHTS[b.priority] - PRIORITY_WEIGHTS[a.priority] || a.progress - b.progress)[0];
+  const spotlight = sortGoalsByPriority(activeGoals.filter((goal) => goal.size === "BIG"))[0];
   const spotlightSteps = spotlight ? goals.filter((goal) => goal.parentGoalId === spotlight.id).length : 0;
   const parentOptions = goals.filter((goal) => TIER_RANK[goal.size] > TIER_RANK[newGoalSize] && goal.status !== "ARCHIVED");
   const childTier = CHILD_TIER[newGoalSize];
@@ -288,7 +287,10 @@ function Goals({
 
         <div className={`goals-board${filter === "All goals" ? "" : " goals-board--filtered"}`}>
           {displayedCategories.map((category) => {
-            const categoryGoals = goals.filter((goal) => goal.size === category.size && goal.status !== "ARCHIVED");
+            // Most important first, so changing a priority moves the goal right away (issue #12).
+            const categoryGoals = sortGoalsByPriority(
+              goals.filter((goal) => goal.size === category.size && goal.status !== "ARCHIVED"),
+            );
             return (
               <section
                 aria-labelledby={`goals-category-${category.className}`}

@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type FormEvent } from "react";
 import "./Breakdown.css";
 import type { Goal, GoalChanges, Milestone, PlannerEvent, PlannerEventInput, StudyShortfall, Task } from "./api";
 import { errorMessage } from "./http";
+import { sortGoalsByPriority } from "./goalOrder";
 import { PRIORITY_LEVELS, describeUrgency, sortTasksByPriority, todayKey, type Priority } from "./taskPriority";
 
 type BreakdownProps = {
@@ -501,7 +502,7 @@ function Breakdown({
             <p>No goals have been added yet.</p>
           ) : (
             <div className="breakdown-goal-list">
-              {goals.map((item) => (
+              {sortGoalsByPriority(goals).map((item) => (
                 <label className="breakdown-goal-item" key={item.id}>
                   <span>{item.title}</span>
                   <select

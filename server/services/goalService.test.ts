@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Db } from "../db.ts";
-import { ValidationError } from "../validation.ts";
+import { NotFoundError, ValidationError } from "../validation.ts";
 import {
   computeGoalProgress,
   createGoal,
@@ -9,6 +9,7 @@ import {
   deleteGoal,
   listGoals,
   updateGoal,
+  updateGoalPriority,
   updateMilestone,
 } from "./goalService.ts";
 import { createTask, deleteTask, updateTask } from "./taskService.ts";
@@ -51,6 +52,7 @@ function createFakeDb() {
     status: "ACTIVE",
     completedAt: null,
     createdAt: new Date(2026, 10, nextId),
+    updatedAt: new Date(2026, 10, nextId),
     ...data,
   });
 
@@ -68,7 +70,7 @@ function createFakeDb() {
       },
       update: async ({ where, data }: Row) => {
         const goal = state.goals.find((item) => item.id === where.id)!;
-        Object.assign(goal, data);
+        Object.assign(goal, data, { updatedAt: new Date() });
         return { ...goal };
       },
       updateMany: async ({ where, data }: Row) => {
@@ -286,5 +288,50 @@ describe("goal completion follows the student's work", () => {
     const goal = await createGoal(db, USER_ID, { title: "Someday", size: "BIG" });
     await updateGoal(db, USER_ID, goal.id, { title: "Someday soon" });
     assert.equal((await statusOf(db, "Someday soon")).status, "ACTIVE");
+  });
+});
+
+describe("changing a goal's priority (issue #12)", () => {
+  it("saves the new priority and returns it", async () => {
+    const { db, resume } = await internshipHunt();
+    const saved = await updateGoalPriority(db, USER_ID, resume.id, "VERY_HIGH");
+    assert.equal(saved.id, resume.id);
+    assert.equal(saved.priority, "VERY_HIGH");
+  });
+
+  it("keeps the priority with the goal when the goal list is read again, as every view does", async () => {
+    const { db, resume, applications } = await internshipHunt();
+    await updateGoalPriority(db, USER_ID, resume.id, "HIGH");
+    await updateGoalPriority(db, USER_ID, applications.id, "LOW");
+    const goals = await listGoals(db, USER_ID);
+    assert.equal(goals.find((goal) => goal.id === resume.id)!.priority, "HIGH");
+    assert.equal(goals.find((goal) => goal.id === applications.id)!.priority, "LOW");
+    // Nothing else about the goals changes.
+    assert.equal(goals.find((goal) => goal.id === resume.id)!.title, "Résumé");
+    assert.equal(goals.find((goal) => goal.id === resume.id)!.parentGoalId, goals.find((g) => g.title === "Internship hunt")!.id);
+  });
+
+  it("can be changed again, including back to no priority", async () => {
+    const { db, resume } = await internshipHunt();
+    await updateGoalPriority(db, USER_ID, resume.id, "VERY_HIGH");
+    await updateGoalPriority(db, USER_ID, resume.id, "NONE");
+    assert.equal((await listGoals(db, USER_ID)).find((goal) => goal.id === resume.id)!.priority, "NONE");
+  });
+
+  it("rejects a level that doesn't exist and leaves the goal as it was", async () => {
+    const { db, resume } = await internshipHunt();
+    for (const priority of ["URGENT", "high", "", null, 3]) {
+      await assert.rejects(updateGoalPriority(db, USER_ID, resume.id, priority), ValidationError, String(priority));
+    }
+    assert.equal((await listGoals(db, USER_ID)).find((goal) => goal.id === resume.id)!.priority, "NONE");
+  });
+
+  it("refuses to change another student's goal", async () => {
+    const { db, resume } = await internshipHunt();
+    await assert.rejects(
+      updateGoalPriority(db, "99999999-9999-4999-8999-999999999999", resume.id, "HIGH"),
+      NotFoundError,
+    );
+    assert.equal((await listGoals(db, USER_ID)).find((goal) => goal.id === resume.id)!.priority, "NONE");
   });
 });
