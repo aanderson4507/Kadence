@@ -99,3 +99,38 @@ export function desktopStatus(enabled: boolean, permission: DesktopPermission): 
   if (permission === "granted") return "Reminders also pop up on your desktop while Kadence is open in a tab.";
   return "Your browser will ask for permission first.";
 }
+
+// --- Per-task reminder choices (issue #4) ----------------------------------------------------
+
+/** Reminders-per-day a student can pick for one task; null means "use the priority's rule". */
+export const TASK_REMINDER_LEVELS = [0, 1, 2, 3, 4, 6, 8] as const;
+
+export function taskReminderLabel(count: number | null): string {
+  if (count === null) return "Priority default";
+  return count === 0 ? "No reminders" : `${count} ${count === 1 ? "reminder" : "reminders"} a day`;
+}
+
+/** The value of a reminders <select>: "" for the priority default, otherwise the number. */
+export function parseReminderChoice(value: string): number | null {
+  if (value === "") return null;
+  const count = Number(value);
+  return Number.isInteger(count) && count >= 0 && count <= 24 ? count : null;
+}
+
+// --- When to check for reminders next (issue #4) ---------------------------------------------
+
+/** Fallback check interval, also the longest the app waits between checks. */
+export const REMINDER_CHECK_MS = 5 * 60 * 1000;
+/** Check slightly after a reminder's time so the server already counts it as due. */
+export const REMINDER_CHECK_SLACK_MS = 1000;
+
+/**
+ * Milliseconds until the app should next ask the server for reminders: right when the next one is
+ * due (plus a second), but never later than the regular 5-minute check and never in a tight loop.
+ */
+export function nextReminderCheckDelay(nextReminderAt: string | null | undefined, now: number): number {
+  if (!nextReminderAt) return REMINDER_CHECK_MS;
+  const due = Date.parse(nextReminderAt);
+  if (Number.isNaN(due)) return REMINDER_CHECK_MS;
+  return Math.min(REMINDER_CHECK_MS, Math.max(REMINDER_CHECK_SLACK_MS, due - now + REMINDER_CHECK_SLACK_MS));
+}

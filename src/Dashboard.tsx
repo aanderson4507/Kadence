@@ -51,6 +51,7 @@ import {
   describeReminder,
   desktopAlerts,
   newReminders,
+  nextReminderCheckDelay,
   type DesktopPermission,
 } from "./reminderAlerts";
 import { currentUser, initials, signOut, type SessionUser } from "./session";
@@ -133,7 +134,6 @@ type PanelResizeStart = {
   containerWidth: number;
 };
 
-const NOTIFICATION_POLL_MS = 5 * 60 * 1000;
 const MISSED_CHECK_MS = 60 * 60 * 1000;
 const LAYOUT_SAVE_DELAY_MS = 600;
 
@@ -286,15 +286,21 @@ function Dashboard({
     return () => window.clearTimeout(timer);
   }, [userId, views, panelSizes, splitViewOpen, activeView]);
 
-  // Reminders arrive on time while the app is open (issue #4).
+  // Reminders arrive on time while the app is open (issue #4): check again right when the next
+  // reminder is due, and at least every 5 minutes. Each finished check (even a failed one) re-arms it.
+  const [reminderChecks, setReminderChecks] = useState(0);
   useEffect(() => {
     if (!userId) return;
-    const timer = window.setInterval(() => {
+    const timer = window.setTimeout(() => {
       setNow(new Date());
-      api.syncNotifications(userId).then(setFeed).catch(() => undefined);
-    }, NOTIFICATION_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [userId]);
+      api
+        .syncNotifications(userId)
+        .then(setFeed)
+        .catch(() => undefined)
+        .finally(() => setReminderChecks((count) => count + 1));
+    }, nextReminderCheckDelay(feed.nextReminderAt, Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [userId, feed.nextReminderAt, reminderChecks]);
 
   // New reminders also pop up on the desktop when the student turned that on (issue #13).
   const openNotificationRef = useRef(openNotification);

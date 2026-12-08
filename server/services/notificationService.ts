@@ -139,6 +139,21 @@ export function planNotifications(input: PlanInput): PlannedNotification[] {
   );
 }
 
+/**
+ * Reminders whose time passed while Kadence was closed would all arrive at once on the next sync.
+ * Keep only the latest past reminder for each task, event or daily prompt; future ones are untouched.
+ */
+export function collapseMissedReminders(planned: PlannedNotification[], nowMinute: number): PlannedNotification[] {
+  const target = (item: PlannedNotification) => `${item.type}|${item.taskId ?? ""}|${item.plannerEventId ?? ""}`;
+  const latestPast = new Map<string, number>();
+  for (const item of planned) {
+    if (item.minute > nowMinute) continue;
+    const key = target(item);
+    latestPast.set(key, Math.max(latestPast.get(key) ?? -1, item.minute));
+  }
+  return planned.filter((item) => item.minute > nowMinute || latestPast.get(target(item)) === item.minute);
+}
+
 // --- Persistence ----------------------------------------------------------------------------
 
 /** Local midnight + minutes, as a timestamp. */
@@ -186,7 +201,8 @@ export async function syncNotifications(db: Db, userId: string, now = new Date()
     events: events.map((event) => ({ ...event, eventDate: toDateOnly(event.eventDate)! })),
   });
 
-  const plannedByKey = new Map(planned.map((item) => [keyOf(item, localTime(now, item.minute)), item]));
+  const nowMinute = now.getHours() * 60 + now.getMinutes();
+  const plannedByKey = new Map(collapseMissedReminders(planned, nowMinute).map((item) => [keyOf(item, localTime(now, item.minute)), item]));
   const existingKeys = new Set(existing.map((item) => keyOf(item, item.scheduledFor)));
   const obsolete = existing.filter(
     (item) => !item.deliveredAt && !plannedByKey.has(keyOf(item, item.scheduledFor)),
@@ -215,7 +231,7 @@ export async function syncNotifications(db: Db, userId: string, now = new Date()
 
 export async function listNotifications(db: Db, userId: string, now = new Date()) {
   const since = new Date(now.getTime() - HISTORY_DAYS * DAY_MS);
-  const [delivered, upcomingToday] = await Promise.all([
+  const [delivered, upcomingToday, next] = await Promise.all([
     db.notification.findMany({
       where: { userId, deliveredAt: { not: null }, scheduledFor: { gte: since, lte: now } },
       include: {
@@ -226,6 +242,11 @@ export async function listNotifications(db: Db, userId: string, now = new Date()
       take: 50,
     }),
     db.notification.count({ where: { userId, deliveredAt: null, scheduledFor: { gt: now } } }),
+    db.notification.findFirst({
+      where: { userId, deliveredAt: null, scheduledFor: { gt: now } },
+      orderBy: { scheduledFor: "asc" },
+      select: { scheduledFor: true },
+    }),
   ]);
   return {
     notifications: delivered.map((item) => ({
@@ -242,6 +263,8 @@ export async function listNotifications(db: Db, userId: string, now = new Date()
     })),
     unreadCount: delivered.filter((item) => !item.readAt).length,
     scheduledLaterToday: upcomingToday,
+    /** When the next reminder is due, so the app can check again right then. */
+    nextReminderAt: next?.scheduledFor.toISOString() ?? null,
   };
 }
 

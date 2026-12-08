@@ -320,14 +320,21 @@ describe("database integration", { skip }, () => {
     assert.equal(rules.body.find((rule: { priority: string }) => rule.priority === "MEDIUM").remindersPerDay, 3);
 
     await api.call("POST", `/users/${userId}/tasks`, { title: "Essay due", priority: "MEDIUM", dueDate: dayKey(1) });
+    const now = new Date();
     const synced = await api.call("POST", `/users/${userId}/notifications/sync`);
     assert.equal(synced.status, 200);
+    // 3 a day at 9:00, 13:00 and 17:00; any that already passed today collapse into one.
+    const nowMinute = now.getHours() * 60 + now.getMinutes();
+    const reminderMinutes = [9 * 60, 13 * 60, 17 * 60];
+    const expected =
+      reminderMinutes.filter((minute) => minute > nowMinute).length +
+      (reminderMinutes.some((minute) => minute <= nowMinute) ? 1 : 0);
     const stored = await api.db.notification.findMany({ where: { userId, task: { title: "Essay due" } } });
-    assert.equal(stored.length, 3);
+    assert.equal(stored.length, expected);
 
     // Syncing again doesn't duplicate anything.
     await api.call("POST", `/users/${userId}/notifications/sync`);
-    assert.equal(await api.db.notification.count({ where: { userId, task: { title: "Essay due" } } }), 3);
+    assert.equal(await api.db.notification.count({ where: { userId, task: { title: "Essay due" } } }), expected);
 
     const allRead = await api.call("POST", `/users/${userId}/notifications/read-all`);
     assert.equal(allRead.body.unreadCount, 0);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import "./TodoList.css";
 import type { Goal, Repeat, RepeatFrequency, Task, TaskChanges, TaskInput } from "./api";
 import { errorMessage } from "./http";
+import { TASK_REMINDER_LEVELS, parseReminderChoice, taskReminderLabel } from "./reminderAlerts";
 import { PRIORITY_LEVELS, describeUrgency, sortTasksByPriority, todayKey, type Priority } from "./taskPriority";
 
 export type { Priority, Task };
@@ -56,6 +57,7 @@ function TodoList({ tasks, goals, onCreate, onUpdate, onDelete, focusTaskId }: T
   const priorityMenuRef = useRef<HTMLDivElement>(null);
   const priorityTriggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const pendingScrollTaskId = useRef<string | null>(null);
 
   const today = todayKey();
   const openGoals = goals.filter((goal) => goal.status === "ACTIVE");
@@ -96,17 +98,20 @@ function TodoList({ tasks, goals, onCreate, onUpdate, onDelete, focusTaskId }: T
     setTaskStatus("All tasks");
     setShowCompleted(true);
     setHighlightedTaskId(focusTaskId.id);
-    const frame = requestAnimationFrame(() => {
-      listRef.current
-        ?.querySelector<HTMLElement>(`[data-task-id="${focusTaskId.id}"]`)
-        ?.scrollIntoView({ block: "center", behavior: "smooth" });
-    });
+    // Scrolled to by the effect below once the cleared filters have put the task back in the list.
+    pendingScrollTaskId.current = focusTaskId.id;
     const timer = window.setTimeout(() => setHighlightedTaskId(null), 4000);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
+    return () => window.clearTimeout(timer);
   }, [focusTaskId]);
+
+  useEffect(() => {
+    const taskId = pendingScrollTaskId.current;
+    if (!taskId) return;
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-task-id="${taskId}"]`);
+    if (!row) return;
+    pendingScrollTaskId.current = null;
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
 
   async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -191,6 +196,15 @@ function TodoList({ tasks, goals, onCreate, onUpdate, onDelete, focusTaskId }: T
         : task.dueDate
           ? `${task.title} marked as an exam. Study sessions were added to your planner.`
           : `${task.title} marked as an exam. Add a due date to schedule study sessions.`,
+    );
+  }
+
+  function changeReminders(task: Task, remindersPerDay: number | null) {
+    if (remindersPerDay === task.remindersPerDay) return;
+    void runTaskAction(
+      task,
+      () => onUpdate(task.id, { remindersPerDay }),
+      `Reminders for ${task.title}: ${taskReminderLabel(remindersPerDay).toLowerCase()}.`,
     );
   }
 
@@ -461,6 +475,24 @@ function TodoList({ tasks, goals, onCreate, onUpdate, onDelete, focusTaskId }: T
                     <button className="todo-task-menu__neutral" onClick={() => toggleExam(task)} type="button">
                       {task.isExam ? "Unmark as exam" : "Mark as exam"}
                     </button>
+                    {!task.completed && (
+                      <label className="todo-task-menu__reminders">
+                        <span>Reminders</span>
+                        <select
+                          aria-label={`Reminders for ${task.title}`}
+                          disabled={busyTaskId === task.id}
+                          onChange={(event) => changeReminders(task, parseReminderChoice(event.target.value))}
+                          value={task.remindersPerDay ?? ""}
+                        >
+                          <option value="">{taskReminderLabel(null)}</option>
+                          {TASK_REMINDER_LEVELS.map((count) => (
+                            <option key={count} value={count}>
+                              {taskReminderLabel(count)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {!task.completed && (
                       <button className="todo-task-menu__neutral" onClick={() => toggleBacklog(task)} type="button">
                         {task.inBacklog ? "Move out of backlog" : "Move to backlog"}

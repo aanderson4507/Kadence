@@ -506,6 +506,8 @@ export type NotificationFeed = {
   notifications: AppNotification[];
   unreadCount: number;
   scheduledLaterToday: number;
+  /** When the next reminder is due (ISO time), or null when none is left today. */
+  nextReminderAt?: string | null;
 };
 
 export async function syncNotifications(userId: string) {

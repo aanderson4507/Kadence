@@ -6,6 +6,11 @@ import {
   desktopAlerts,
   desktopStatus,
   newReminders,
+  nextReminderCheckDelay,
+  parseReminderChoice,
+  REMINDER_CHECK_MS,
+  TASK_REMINDER_LEVELS,
+  taskReminderLabel,
   type ReminderLike,
 } from "./reminderAlerts.ts";
 
@@ -81,5 +86,50 @@ describe("desktopStatus", () => {
     assert.match(desktopStatus(true, "granted"), /pop up on your desktop/);
     assert.match(desktopStatus(true, "denied"), /blocking/);
     assert.match(desktopStatus(false, "unsupported"), /can't show desktop notifications/);
+  });
+});
+
+describe("nextReminderCheckDelay", () => {
+  const now = Date.parse("2026-11-16T12:58:00.000Z");
+
+  it("checks again right when the next reminder is due", () => {
+    assert.equal(nextReminderCheckDelay("2026-11-16T13:00:00.000Z", now), 2 * 60 * 1000 + 1000);
+  });
+
+  it("still checks at least every 5 minutes when the next reminder is later", () => {
+    assert.equal(nextReminderCheckDelay("2026-11-16T17:00:00.000Z", now), REMINDER_CHECK_MS);
+  });
+
+  it("falls back to the regular check when nothing else is due today", () => {
+    assert.equal(nextReminderCheckDelay(null, now), REMINDER_CHECK_MS);
+    assert.equal(nextReminderCheckDelay(undefined, now), REMINDER_CHECK_MS);
+    assert.equal(nextReminderCheckDelay("not a date", now), REMINDER_CHECK_MS);
+  });
+
+  it("never checks in a tight loop for a reminder that is already due", () => {
+    assert.equal(nextReminderCheckDelay("2026-11-16T12:00:00.000Z", now), 1000);
+  });
+});
+
+describe("per-task reminder choices", () => {
+  it("labels each choice the way the task menu shows it", () => {
+    assert.equal(taskReminderLabel(null), "Priority default");
+    assert.equal(taskReminderLabel(0), "No reminders");
+    assert.equal(taskReminderLabel(1), "1 reminder a day");
+    assert.equal(taskReminderLabel(4), "4 reminders a day");
+  });
+
+  it("offers off and several levels, all within what the server accepts", () => {
+    assert.equal(TASK_REMINDER_LEVELS[0], 0);
+    assert.ok(TASK_REMINDER_LEVELS.every((count) => Number.isInteger(count) && count >= 0 && count <= 24));
+  });
+
+  it("turns the menu's value back into a reminder count", () => {
+    assert.equal(parseReminderChoice(""), null);
+    assert.equal(parseReminderChoice("0"), 0);
+    assert.equal(parseReminderChoice("3"), 3);
+    assert.equal(parseReminderChoice("-1"), null);
+    assert.equal(parseReminderChoice("2.5"), null);
+    assert.equal(parseReminderChoice("99"), null);
   });
 });

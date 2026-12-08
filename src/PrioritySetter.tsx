@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { EditScope, ReminderRule, Task, TaskChanges } from "./api";
 import { errorMessage } from "./http";
+import { TASK_REMINDER_LEVELS, taskReminderLabel } from "./reminderAlerts";
 import { describeUrgency, sortTasksByPriority, todayKey, type Priority } from "./taskPriority";
 import "./PrioritySetter.css";
 
@@ -20,9 +21,8 @@ const priorityOptions: { value: Priority; description: string }[] = [
 ];
 
 /** "Use priority default" plus explicit levels (user story 2.6, issue #13). */
-const reminderLevels = [0, 1, 2, 3, 4, 6, 8];
-const reminderLabel = (count: number) =>
-  count === 0 ? "No reminders" : `${count} ${count === 1 ? "reminder" : "reminders"} a day`;
+const reminderLevels = TASK_REMINDER_LEVELS;
+const reminderLabel = (count: number) => taskReminderLabel(count);
 
 function PrioritySetter({ tasks, reminderRules, onUpdate }: PrioritySetterProps) {
   const [selectedTaskId, setSelectedTaskId] = useState(tasks[0]?.id ?? "");

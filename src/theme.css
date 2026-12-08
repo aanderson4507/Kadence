@@ -680,3 +680,14 @@ html[data-theme="dark"] .app-shell:has(.settings-page[data-theme="dark"]) .works
     transition: none;
   }
 }
+
+html[data-theme="dark"] .todo-task-menu__reminders {
+  border-color: var(--theme-border);
+  color: var(--theme-muted, var(--theme-text));
+}
+
+html[data-theme="dark"] .todo-task-menu__reminders select {
+  border-color: var(--theme-border);
+  color: var(--theme-text);
+  background: var(--theme-surface, var(--theme-page));
+}
