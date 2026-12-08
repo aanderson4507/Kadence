@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import "./TodoList.css";
-import type { Repeat, RepeatFrequency, Task, TaskChanges, TaskInput } from "./api";
+import type { Goal, Repeat, RepeatFrequency, Task, TaskChanges, TaskInput } from "./api";
 import { errorMessage } from "./http";
 import { PRIORITY_LEVELS, describeUrgency, sortTasksByPriority, todayKey, type Priority } from "./taskPriority";
 
@@ -23,6 +23,8 @@ function formatDate(dateKey: string) {
 
 type TodoListProps = {
   tasks: Task[];
+  /** Goals a new task can count toward; linked tasks are goal steps (issue #7). */
+  goals: Pick<Goal, "id" | "title" | "status">[];
   onCreate: (input: TaskInput) => Promise<{ task: Task; occurrenceCount: number }>;
   onUpdate: (taskId: string, changes: TaskChanges) => Promise<Task>;
   onDelete: (taskId: string, scope?: "one" | "series") => Promise<void>;
@@ -30,7 +32,7 @@ type TodoListProps = {
   focusTaskId: { id: string; nonce: number } | null;
 };
 
-function TodoList({ tasks, onCreate, onUpdate, onDelete, focusTaskId }: TodoListProps) {
+function TodoList({ tasks, goals, onCreate, onUpdate, onDelete, focusTaskId }: TodoListProps) {
   const [taskStatus, setTaskStatus] = useState<TaskStatus>("All tasks");
   const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("All priorities");
   const [priorityMenuOpen, setPriorityMenuOpen] = useState(false);
@@ -42,6 +44,7 @@ function TodoList({ tasks, onCreate, onUpdate, onDelete, focusTaskId }: TodoList
   const [newTaskIsExam, setNewTaskIsExam] = useState(false);
   const [newTaskRepeat, setNewTaskRepeat] = useState<RepeatFrequency | "">("");
   const [newTaskRepeatCount, setNewTaskRepeatCount] = useState(4);
+  const [newTaskGoalId, setNewTaskGoalId] = useState("");
   const [saving, setSaving] = useState(false);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [quickAddError, setQuickAddError] = useState("");
@@ -55,6 +58,8 @@ function TodoList({ tasks, onCreate, onUpdate, onDelete, focusTaskId }: TodoList
   const listRef = useRef<HTMLUListElement>(null);
 
   const today = todayKey();
+  const openGoals = goals.filter((goal) => goal.status === "ACTIVE");
+  const goalTitles = new Map(goals.map((goal) => [goal.id, goal.title]));
   const priorityTasks = sortTasksByPriority(
     priorityFilter === "All priorities" ? tasks : tasks.filter((task) => task.priority === priorityFilter),
     today,
@@ -129,6 +134,7 @@ function TodoList({ tasks, onCreate, onUpdate, onDelete, focusTaskId }: TodoList
         dueDate: newTaskDueDate || undefined,
         isExam: newTaskIsExam,
         category: newTaskIsExam ? "Exam" : undefined,
+        goalId: newTaskGoalId || null,
         repeat,
       });
       setTaskStatus("All tasks");
@@ -137,6 +143,7 @@ function TodoList({ tasks, onCreate, onUpdate, onDelete, focusTaskId }: TodoList
       setNewTaskDueDate("");
       setNewTaskIsExam(false);
       setNewTaskRepeat("");
+      setNewTaskGoalId("");
       setAnnouncement(
         newTaskIsExam
           ? `Added exam: ${title}. Study sessions were added to your planner.`
@@ -407,6 +414,11 @@ function TodoList({ tasks, onCreate, onUpdate, onDelete, focusTaskId }: TodoList
                   {task.isExam && <span className="todo-exam-badge">Exam</span>}
                   {task.inBacklog && <span className="todo-exam-badge todo-badge--muted">Backlog</span>}
                   {task.seriesId && <span className="todo-exam-badge todo-badge--muted">Repeats</span>}
+                  {task.goalId && goalTitles.has(task.goalId) && (
+                    <span className="todo-exam-badge todo-badge--muted" title="Completing this task counts toward the goal">
+                      Goal: {goalTitles.get(task.goalId)}
+                    </span>
+                  )}
                   {task.category}
                 </span>
                 {task.dueDate && (
@@ -552,6 +564,19 @@ function TodoList({ tasks, onCreate, onUpdate, onDelete, focusTaskId }: TodoList
               ))}
             </select>
           </label>
+          {openGoals.length > 0 && (
+            <label>
+              <span>Counts toward</span>
+              <select onChange={(event) => setNewTaskGoalId(event.target.value)} value={newTaskGoalId}>
+                <option value="">No goal</option>
+                {openGoals.map((goal) => (
+                  <option key={goal.id} value={goal.id}>
+                    {goal.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {newTaskRepeat && (
             <label>
               <span>for</span>

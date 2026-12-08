@@ -18,6 +18,7 @@ import {
   requireText,
   toDateOnly,
 } from "../validation.ts";
+import { syncGoalCompletion } from "./goalCompletion.ts";
 import { requireUser } from "./taskService.ts";
 
 /** A parent goal must be a strictly larger tier than its children. */
@@ -217,6 +218,7 @@ export async function createGoal(db: Db, userId: string, body: Record<string, un
     },
     include: goalWorkInclude,
   });
+  await syncGoalCompletion(db, userId, parentGoalId, "reopen");
   return serializeGoal(goal, 0);
 }
 
@@ -311,14 +313,23 @@ export async function updateGoal(db: Db, userId: string, goalId: string, body: R
     throw new ValidationError("targetDate must be on or after startDate.");
   }
 
-  await db.goal.update({ where: { id: goalId }, data });
+  const updated = await db.goal.update({ where: { id: goalId }, data });
+  // A status the student set by hand stands; only the goals above it follow.
+  const stepMode = updated.status === GoalStatus.ACTIVE ? "reopen" : "complete";
+  if (data.parentGoalId !== undefined && updated.parentGoalId !== existing.parentGoalId) {
+    await syncGoalCompletion(db, userId, existing.parentGoalId, "complete");
+    await syncGoalCompletion(db, userId, updated.parentGoalId, stepMode);
+  } else if (data.status !== undefined && updated.status !== existing.status) {
+    await syncGoalCompletion(db, userId, updated.parentGoalId, stepMode);
+  }
   return goalWithProgress(db, userId, goalId);
 }
 
 /** Deletes a goal. Its child goals and tasks are kept and become unlinked (SET NULL). */
 export async function deleteGoal(db: Db, userId: string, goalId: string) {
-  await requireOwnGoal(db, userId, goalId);
+  const existing = await requireOwnGoal(db, userId, goalId);
   await db.goal.delete({ where: { id: goalId } });
+  await syncGoalCompletion(db, userId, existing.parentGoalId, "complete");
   return { deleted: 1 };
 }
 
@@ -341,6 +352,7 @@ export async function createMilestone(
   await db.milestone.create({
     data: { goalId, title, dueDate, sortOrder: (last?.sortOrder ?? 0) + 1 },
   });
+  await syncGoalCompletion(db, userId, goalId, "reopen");
   return goalWithProgress(db, userId, goalId);
 }
 
@@ -371,11 +383,13 @@ export async function updateMilestone(
     throw new ValidationError("Provide at least one of: title, dueDate, completed.");
   }
   await db.milestone.update({ where: { id: milestoneId }, data });
+  if (completed !== undefined) await syncGoalCompletion(db, userId, goalId, completed ? "complete" : "reopen");
   return goalWithProgress(db, userId, goalId);
 }
 
 export async function deleteMilestone(db: Db, userId: string, goalId: string, milestoneId: string) {
   await requireOwnMilestone(db, userId, goalId, milestoneId);
   await db.milestone.delete({ where: { id: milestoneId } });
+  await syncGoalCompletion(db, userId, goalId, "complete");
   return goalWithProgress(db, userId, goalId);
 }

@@ -33,6 +33,9 @@ function createFakeDb() {
     user: { findUnique: async ({ where }: { where: { id: string } }) => (where.id === USER_ID ? { id: USER_ID } : null) },
     goal: {
       findFirst: async ({ where }: { where: { id: string } }) => (where.id === GOAL_ID ? { id: GOAL_ID } : null),
+      // Goal completion sync (goalCompletion.ts): the goal stays active, nothing to change.
+      findMany: async () => [{ id: GOAL_ID, parentGoalId: null, status: "ACTIVE", milestones: [], tasks: [] }],
+      updateMany: async () => ({ count: 0 }),
     },
     recurrenceRule: {
       create: async ({ data }: { data: Row }) => {

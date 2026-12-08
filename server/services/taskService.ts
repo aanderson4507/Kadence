@@ -14,6 +14,7 @@ import {
   toDateOnly,
   todayDateOnly,
 } from "../validation.ts";
+import { syncGoalCompletion } from "./goalCompletion.ts";
 import { expandOccurrences, parseRepeat, recurrenceRuleData } from "./recurrence.ts";
 
 // Tasks back the To-do list, Priority setter, exam study plan, reminders, weekly review and
@@ -89,6 +90,7 @@ export async function createTask(db: Db, userId: string, body: Record<string, un
   const repeat = parseRepeat(body.repeat, dueDate);
   if (!repeat) {
     const task = await db.task.create({ data: { ...base, dueDate } });
+    await syncGoalCompletion(db, userId, goalId, "reopen");
     return { ...serializeTask(task), occurrenceCount: 1 };
   }
 
@@ -104,6 +106,7 @@ export async function createTask(db: Db, userId: string, body: Record<string, un
     });
     return tx.task.findFirstOrThrow({ where: { seriesId }, orderBy: { dueDate: "asc" } });
   });
+  await syncGoalCompletion(db, userId, goalId, "reopen");
   return { ...serializeTask(first), occurrenceCount: dates.length };
 }
 
@@ -150,6 +153,14 @@ export async function updateTask(
     );
   }
   const task = await db.task.update({ where: { id: taskId }, data });
+  // Linked tasks are goal steps: keep goal completion in step with them.
+  const stepMode = task.completed ? "complete" : "reopen";
+  if (task.goalId !== existing.goalId) {
+    await syncGoalCompletion(db, userId, existing.goalId, "complete");
+    await syncGoalCompletion(db, userId, task.goalId, stepMode);
+  } else if (task.completed !== existing.completed) {
+    await syncGoalCompletion(db, userId, task.goalId, stepMode);
+  }
   return serializeTask(task);
 }
 
@@ -160,7 +171,7 @@ export async function updateTask(
 export async function deleteTask(db: Db, userId: string, taskId: string, scope: unknown) {
   const existing = await db.task.findFirst({
     where: { id: taskId, userId },
-    select: { id: true, seriesId: true },
+    select: { id: true, seriesId: true, goalId: true },
   });
   if (!existing) throw new NotFoundError("Task not found.");
   if (scope !== undefined && scope !== "one" && scope !== "series") {
@@ -171,8 +182,10 @@ export async function deleteTask(db: Db, userId: string, taskId: string, scope: 
     const { count } = await db.task.deleteMany({
       where: { userId, OR: [{ id: taskId }, { seriesId: existing.seriesId, completed: false }] },
     });
+    await syncGoalCompletion(db, userId, existing.goalId, "complete");
     return { deleted: count };
   }
   await db.task.delete({ where: { id: taskId } });
+  await syncGoalCompletion(db, userId, existing.goalId, "complete");
   return { deleted: 1 };
 }

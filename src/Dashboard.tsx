@@ -681,6 +681,7 @@ function Dashboard({
         return (
           <TodoList
             focusTaskId={focus?.view === "To do" ? focus : null}
+            goals={goals}
             onCreate={taskActions.create}
             onDelete={taskActions.remove}
             onUpdate={taskActions.update}
